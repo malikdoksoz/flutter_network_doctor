@@ -161,16 +161,18 @@ final class NetworkDoctorMonitor {
     _connectivitySubscription = null;
     _cycleToken?.cancel();
     if (subscription != null) {
-      try {
+      runZonedGuarded(
         // Not awaited. Events that still arrive are already suppressed by the
         // `_running` flag cleared above, while awaiting the cancellation of a
         // broadcast subscription hangs inside a `testWidgets` fake async zone,
         // where the root zone that completes it never runs.
-        unawaited(subscription.cancel());
-      } on Object {
-        // A platform implementation that fails to tear its own stream down
-        // must not stop this monitor from releasing everything else.
-      }
+        () => unawaited(subscription.cancel()),
+        (Object _, StackTrace _) {
+          // A platform implementation that fails to tear its own stream down,
+          // immediately or later, must not stop this monitor from releasing
+          // everything else or surface as an uncaught application error.
+        },
+      );
     }
     await _awaitCycle();
   }
@@ -211,6 +213,11 @@ final class NetworkDoctorMonitor {
     _paused = false;
     _listenToConnectivity();
     _addLifecycleObserver();
+    if (_cycleRunning) {
+      // A cycle cancelled by a `stop` that was not awaited is still unwinding.
+      // Joining it would report its cancellation as the initial observation.
+      await _awaitCycle();
+    }
     await _runCycle();
     return _lastStatus;
   }
@@ -414,6 +421,10 @@ final class NetworkDoctorMonitor {
     _debounceTimer = null;
     _periodicTimer?.cancel();
     _periodicTimer = null;
+    // Operating systems suspend the sockets of a backgrounded application, so
+    // a check left running would fail and report a network loss that never
+    // happened. Resuming runs a fresh one.
+    _cycleToken?.cancel();
   }
 
   void _handleApplicationResumed() {

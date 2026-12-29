@@ -46,7 +46,7 @@ class FlutterNetworkDoctorPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
                 ?: emptyList<String>()),
             "routes" to (link?.routes?.map { it.toString() } ?: emptyList<String>()),
             "interfaceName" to link?.interfaceName,
-            "mtu" to link?.mtu,
+            "mtu" to if (Build.VERSION.SDK_INT >= 29) link?.mtu else null,
             "proxy" to link?.httpProxy?.toString(),
             "privateDnsServerName" to if (Build.VERSION.SDK_INT >= 28) {
                 link?.privateDnsServerName

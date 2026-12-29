@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_network_doctor/flutter_network_doctor.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   runApp(const NetworkDoctorExampleApp());

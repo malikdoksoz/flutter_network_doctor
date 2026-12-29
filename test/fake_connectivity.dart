@@ -34,6 +34,10 @@ final class FakeConnectivity extends ConnectivityPlatform {
   /// stream's `onError`.
   bool failStreamSetup = false;
 
+  /// Whether cancelling the [onConnectivityChanged] subscription fails after
+  /// the cancellation returned.
+  bool failStreamTeardown = false;
+
   StreamController<List<ConnectivityResult>>? _failingController;
 
   @override
@@ -50,6 +54,13 @@ final class FakeConnectivity extends ConnectivityPlatform {
 
   @override
   Stream<List<ConnectivityResult>> get onConnectivityChanged {
+    if (failStreamTeardown) {
+      final failing = _failingController ??=
+          StreamController<List<ConnectivityResult>>.broadcast(
+            onCancel: () => unawaited(_failToTouchStream()),
+          );
+      return failing.stream;
+    }
     if (!failStreamSetup) {
       return controller.stream;
     }
@@ -58,12 +69,12 @@ final class FakeConnectivity extends ConnectivityPlatform {
           // The future is discarded here exactly as the Linux
           // implementation discards it, which is what turns the failure
           // into an uncaught zone error.
-          onListen: () => unawaited(_failToSetUpStream()),
+          onListen: () => unawaited(_failToTouchStream()),
         );
     return failing.stream;
   }
 
-  static Future<void> _failToSetUpStream() async {
+  static Future<void> _failToTouchStream() async {
     await Future<void>.delayed(Duration.zero);
     throw StateError('The connectivity service is unavailable.');
   }

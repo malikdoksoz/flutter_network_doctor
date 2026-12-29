@@ -1,7 +1,7 @@
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_network_doctor/flutter_network_doctor.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fake_connectivity.dart';
 import 'monitor_harness.dart';

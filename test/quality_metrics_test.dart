@@ -59,8 +59,17 @@ void main() {
   test('connection refusal codes cover supported desktop and mobile OSes', () {
     expect(isConnectionRefusedErrorCode(61), isTrue);
     expect(isConnectionRefusedErrorCode(111), isTrue);
+    expect(isConnectionRefusedErrorCode(1225), isTrue);
     expect(isConnectionRefusedErrorCode(10061), isTrue);
     expect(isConnectionRefusedErrorCode(null), isFalse);
     expect(isConnectionRefusedErrorCode(65), isFalse);
+  });
+
+  test('connection timeout codes cover supported desktop and mobile OSes', () {
+    for (final code in <int>[60, 110, 121, 10060]) {
+      expect(isConnectionTimedOutErrorCode(code), isTrue);
+    }
+    expect(isConnectionTimedOutErrorCode(null), isFalse);
+    expect(isConnectionTimedOutErrorCode(111), isFalse);
   });
 }

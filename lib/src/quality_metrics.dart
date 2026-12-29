@@ -65,6 +65,16 @@ double _milliseconds(Duration duration) => duration.inMicroseconds / 1000;
 /// Whether an operating-system error code represents an active TCP refusal.
 ///
 /// A refusal proves that the target host was reached even though the selected
-/// service port was closed.
+/// service port was closed. Windows reports `ERROR_CONNECTION_REFUSED` (1225)
+/// for the overlapped connections `dart:io` opens, not `WSAECONNREFUSED`.
 bool isConnectionRefusedErrorCode(int? code) =>
-    code == 61 || code == 111 || code == 10061;
+    code == 61 || code == 111 || code == 1225 || code == 10061;
+
+/// Whether an operating-system error code represents an expired connection
+/// attempt.
+///
+/// `dart:io` reports its own connection timeout with code 110, or 10060 on
+/// Windows. The remaining codes are `ETIMEDOUT` on Apple platforms and
+/// `ERROR_SEM_TIMEOUT` on Windows.
+bool isConnectionTimedOutErrorCode(int? code) =>
+    code == 60 || code == 110 || code == 121 || code == 10060;

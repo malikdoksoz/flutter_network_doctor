@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_network_doctor/flutter_network_doctor.dart';
@@ -423,4 +425,86 @@ void main() {
       expect(monitor.isRunning, isFalse);
     },
   );
+
+  test(
+    'a connectivity stream that fails to tear down stays contained',
+    () async {
+      installFakeConnectivity(addTearDown).failStreamTeardown = true;
+      final monitor = NetworkDoctorMonitor(
+        config: monitorConfig(),
+        httpClient: FakeEndpoints().client(),
+      );
+
+      await monitor.start();
+      await monitor.dispose();
+
+      // The failure arrives after the cancellation returned; an uncaught error
+      // fails this test.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(monitor.isRunning, isFalse);
+    },
+  );
+
+  test('backgrounding cancels a check that is already running', () async {
+    installFakeConnectivity(addTearDown);
+    final endpoints = FakeEndpoints();
+    final monitor = NetworkDoctorMonitor(
+      config: monitorConfig(pauseWhenApplicationIsInBackground: true),
+      httpClient: endpoints.client(),
+    );
+    addTearDown(() async {
+      await sendLifecycleState(AppLifecycleState.resumed);
+      await monitor.dispose();
+    });
+    await monitor.start();
+    final events = <NetworkMonitorEvent>[];
+    monitor.events.listen(events.add);
+
+    endpoints
+      ..latency = const Duration(milliseconds: 40)
+      ..statusCodes['probe.example'] = 500;
+    final refresh = monitor.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await sendLifecycleState(AppLifecycleState.paused);
+    await refresh;
+    final whilePaused = endpoints.requests;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+
+    expect(events, isEmpty);
+    expect(
+      endpoints.requests,
+      whilePaused,
+      reason: 'the interrupted check must not escalate to a deep diagnosis',
+    );
+
+    endpoints
+      ..latency = Duration.zero
+      ..statusCodes['probe.example'] = 204;
+    await sendLifecycleState(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(endpoints.requests, greaterThan(whilePaused));
+    expect(events, isEmpty);
+    expect(monitor.currentStatus!.hasInternet, isTrue);
+  });
+
+  test('restarting before a stop completed still observes a status', () async {
+    installFakeConnectivity(addTearDown);
+    final endpoints = FakeEndpoints()
+      ..latency = const Duration(milliseconds: 40);
+    final monitor = NetworkDoctorMonitor(
+      config: monitorConfig(),
+      httpClient: endpoints.client(),
+    );
+    addTearDown(monitor.dispose);
+
+    unawaited(monitor.start());
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    unawaited(monitor.stop());
+
+    final status = await monitor.start();
+
+    expect(status, isNotNull);
+    expect(status!.hasInternet, isTrue);
+    expect(monitor.isRunning, isTrue);
+  });
 }
