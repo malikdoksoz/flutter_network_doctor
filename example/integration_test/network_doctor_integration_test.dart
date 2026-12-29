@@ -46,18 +46,90 @@ void main() {
     final platformProbe = report.probes.singleWhere(
       (probe) => probe.name == 'platform',
     );
-    final supportsNativeSnapshot =
-        !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS ||
-            defaultTargetPlatform == TargetPlatform.macOS);
-
-    if (supportsNativeSnapshot) {
-      expect(platformProbe.status, ProbeStatus.success);
-      expect(report.platform, isNotNull);
-    } else {
+    if (kIsWeb) {
       expect(platformProbe.status, ProbeStatus.unsupported);
       expect(report.platform, isNull);
+      return;
+    }
+    expect(platformProbe.status, ProbeStatus.success);
+    expect(report.platform, isNotNull);
+
+    if (defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      final platform = report.platform!;
+      final description = platform.toJson().toString();
+      expect(platform.interfaceName, isNotEmpty, reason: description);
+      expect(platform.mtu, inInclusiveRange(576, 65535), reason: description);
+      expect(platform.supportsIpv4, isTrue, reason: description);
+      expect(platform.dnsServers, isNotEmpty, reason: description);
+      for (final server in platform.dnsServers) {
+        expect(
+          () => Uri.parseIPv4Address(server),
+          server.contains(':') ? throwsFormatException : returnsNormally,
+          reason: description,
+        );
+      }
+      expect(
+        platform.routes,
+        contains(matches(r'^0\.0\.0\.0/0 -> \d+\.\d+\.\d+\.\d+ \S')),
+        reason: description,
+      );
+    }
+  });
+
+  testWidgets('ICMP quality samples reach the loopback interface', (
+    WidgetTester tester,
+  ) async {
+    final doctor = FlutterNetworkDoctor(
+      httpClient: MockClient(
+        (http.Request request) async =>
+            http.Response('', 204, request: request),
+      ),
+    );
+    addTearDown(doctor.dispose);
+
+    for (final host in <String>['127.0.0.1', '::1']) {
+      final report = await doctor.diagnose(
+        config: NetworkDoctorConfig(
+          internetEndpoints: <Uri>[
+            Uri.https('integration.example', '/network-doctor-smoke'),
+          ],
+          includeWifiInfo: false,
+          includeDnsProbe: false,
+          includeTcpProbe: false,
+          includeTlsProbe: false,
+          includeIpVersionProbes: false,
+          includePlatformInfo: false,
+          includeNetworkQualityProbe: true,
+          networkQualityMethod: NetworkQualityMeasurementMethod.icmpEcho,
+          networkQualityHost: host,
+          networkQualitySampleCount: 2,
+        ),
+      );
+      final probe = report.probes.singleWhere(
+        (probe) => probe.name == 'networkQuality',
+      );
+      final description = '$host: ${probe.toJson()}';
+
+      if (kIsWeb) {
+        expect(probe.status, ProbeStatus.unsupported, reason: description);
+        continue;
+      }
+      expect(
+        report.networkQuality?.method,
+        NetworkQualityMeasurementMethod.icmpEcho,
+        reason: description,
+      );
+      final mayBeFiltered =
+          // The firewall of a Mac, which simulators share, can be configured
+          // to leave every ping unanswered.
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          // Not every machine has an IPv6 loopback address.
+          host == '::1';
+      if (!mayBeFiltered) {
+        expect(probe.status, ProbeStatus.success, reason: description);
+      }
     }
   });
 

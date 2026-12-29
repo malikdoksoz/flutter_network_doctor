@@ -10,7 +10,21 @@ import '../models.dart';
 
 /// Text shown by a [NetworkDoctorPanel].
 ///
-/// Supply a translated instance to localise the panel.
+/// Supply a translated instance to localise the panel. The `describe` callbacks
+/// translate values that are not fixed text, such as [NetworkHealth.healthy]:
+///
+/// ```dart
+/// NetworkDoctorPanelLabels(
+///   health: 'Durum',
+///   yes: 'evet',
+///   no: 'hayır',
+///   describeValue: (Enum value) => switch (value) {
+///     NetworkHealth.healthy => 'sağlıklı',
+///     NetworkHealth.offline => 'çevrimdışı',
+///     _ => value.name,
+///   },
+/// )
+/// ```
 final class NetworkDoctorPanelLabels {
   /// Creates panel labels.
   const NetworkDoctorPanelLabels({
@@ -29,7 +43,63 @@ final class NetworkDoctorPanelLabels {
     this.gateway = 'Gateway',
     this.quality = 'Connection quality',
     this.probes = 'Probes',
+    this.health = 'Health',
+    this.internet = 'Internet',
+    this.transports = 'Transports',
+    this.ipv4Route = 'IPv4 route',
+    this.ipv6Route = 'IPv6 route',
+    this.captivePortal = 'Captive portal',
+    this.duration = 'Duration',
+    this.generated = 'Generated',
+    this.ssid = 'SSID',
+    this.bssid = 'BSSID',
+    this.ipv4 = 'IPv4',
+    this.ipv6 = 'IPv6',
+    this.subnetMask = 'Subnet mask',
+    this.broadcast = 'Broadcast',
+    this.interfaceName = 'Interface',
+    this.dnsServers = 'DNS servers',
+    this.routes = 'Routes',
+    this.mtu = 'MTU',
+    this.proxy = 'Proxy',
+    this.privateDns = 'Private DNS',
+    this.metered = 'Metered',
+    this.expensive = 'Expensive',
+    this.constrained = 'Constrained',
+    this.validated = 'Validated',
+    this.pathStatus = 'Path status',
+    this.localNetwork = 'Local network',
+    this.address = 'Address',
+    this.reachability = 'Reachability',
+    this.testedPorts = 'Tested ports',
+    this.method = 'Method',
+    this.target = 'Target',
+    this.successfulSamples = 'Successful samples',
+    this.minimum = 'Minimum',
+    this.average = 'Average',
+    this.p95 = 'p95',
+    this.maximum = 'Maximum',
+    this.jitter = 'Jitter',
+    this.failedSamples = 'Failed samples',
+    this.yes = 'yes',
+    this.no = 'no',
+    this.captivePortalSuspected = 'suspected',
+    this.describeValue = _enumName,
+    this.describeTime = _localTime,
+    this.describeProbeName = _probeName,
+    this.describeProbeMessage = _probeMessage,
+    this.describeError = _errorText,
   });
+
+  static String _enumName(Enum value) => value.name;
+
+  static String _localTime(DateTime value) => value.toLocal().toString();
+
+  static String _probeName(NetworkProbeResult probe) => probe.name;
+
+  static String? _probeMessage(NetworkProbeResult probe) => probe.message;
+
+  static String _errorText(Object error) => error.toString();
 
   /// Panel heading.
   final String title;
@@ -67,7 +137,7 @@ final class NetworkDoctorPanelLabels {
   /// Heading of the native platform section.
   final String platform;
 
-  /// Heading of the gateway section.
+  /// Heading of the gateway section, and label of the Wi-Fi gateway address.
   final String gateway;
 
   /// Heading of the connection quality section.
@@ -75,6 +145,154 @@ final class NetworkDoctorPanelLabels {
 
   /// Heading of the probe list.
   final String probes;
+
+  /// Label of the overall health classification.
+  final String health;
+
+  /// Label of the verified internet reachability.
+  final String internet;
+
+  /// Label of the active network transports.
+  final String transports;
+
+  /// Label of the IPv4 route check.
+  final String ipv4Route;
+
+  /// Label of the IPv6 route check.
+  final String ipv6Route;
+
+  /// Label of the captive portal state.
+  final String captivePortal;
+
+  /// Label of the duration of a run or a gateway check.
+  final String duration;
+
+  /// Label of the time at which the report was produced.
+  final String generated;
+
+  /// Label of the Wi-Fi name.
+  final String ssid;
+
+  /// Label of the access point address.
+  final String bssid;
+
+  /// Label of the local IPv4 address.
+  final String ipv4;
+
+  /// Label of the local IPv6 address.
+  final String ipv6;
+
+  /// Label of the IPv4 subnet mask.
+  final String subnetMask;
+
+  /// Label of the IPv4 broadcast address.
+  final String broadcast;
+
+  /// Label of the active interface name.
+  final String interfaceName;
+
+  /// Label of the configured DNS servers.
+  final String dnsServers;
+
+  /// Label of the routes of the active link.
+  final String routes;
+
+  /// Label of the link MTU.
+  final String mtu;
+
+  /// Label of the system proxy.
+  final String proxy;
+
+  /// Label of the Android private DNS server.
+  final String privateDns;
+
+  /// Label of the metered state.
+  final String metered;
+
+  /// Label of the expensive state.
+  final String expensive;
+
+  /// Label of the constrained state.
+  final String constrained;
+
+  /// Label of the state validated by the operating system.
+  final String validated;
+
+  /// Label of the Apple network path status.
+  final String pathStatus;
+
+  /// Label of the Android local-network permission.
+  final String localNetwork;
+
+  /// Label of the tested gateway address.
+  final String address;
+
+  /// Label of the gateway reachability.
+  final String reachability;
+
+  /// Label of the tested gateway ports.
+  final String testedPorts;
+
+  /// Label of the quality measurement method.
+  final String method;
+
+  /// Label of the quality measurement target.
+  final String target;
+
+  /// Label of the number of answered quality samples.
+  final String successfulSamples;
+
+  /// Label of the lowest latency.
+  final String minimum;
+
+  /// Label of the average latency.
+  final String average;
+
+  /// Label of the 95th percentile latency.
+  final String p95;
+
+  /// Label of the highest latency.
+  final String maximum;
+
+  /// Label of the latency variation.
+  final String jitter;
+
+  /// Label of the share of failed quality samples.
+  final String failedSamples;
+
+  /// Value shown for a condition that holds.
+  final String yes;
+
+  /// Value shown for a condition that does not hold.
+  final String no;
+
+  /// Value shown when a captive portal is suspected.
+  final String captivePortalSuspected;
+
+  /// Describes an enum value.
+  ///
+  /// Receives values of [NetworkHealth], [NetworkTransport],
+  /// [NetworkPathStatus], [LocalNetworkPermissionStatus],
+  /// [GatewayReachability], [NetworkQualityMeasurementMethod], and
+  /// [NetworkDoctorProgressStage].
+  final String Function(Enum value) describeValue;
+
+  /// Describes the time at which a report was produced.
+  final String Function(DateTime value) describeTime;
+
+  /// Describes the name of a probe, such as `dns` or `http:example.com`.
+  final String Function(NetworkProbeResult probe) describeProbeName;
+
+  /// Describes the outcome of a probe, or returns `null` to hide it.
+  ///
+  /// [NetworkProbeResult.message] is English or comes from the operating system;
+  /// translate [NetworkProbeResult.status] and [NetworkProbeResult.errorCode]
+  /// instead.
+  final String? Function(NetworkProbeResult probe) describeProbeMessage;
+
+  /// Describes an error that ended a run, such as a
+  /// [NetworkDoctorTimeoutException].
+  final String Function(Object error) describeError;
 }
 
 /// Material support panel that runs diagnostics and presents the result.
@@ -261,7 +479,7 @@ class _NetworkDoctorPanelState extends State<NetworkDoctorPanel> {
       }
     } on Object catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString());
+        setState(() => _error = widget.labels.describeError(error));
       }
     } finally {
       if (mounted) {
@@ -327,7 +545,11 @@ class _NetworkDoctorPanelState extends State<NetworkDoctorPanel> {
             Expanded(
               child: Text(labels.title, style: theme.textTheme.titleLarge),
             ),
-            if (report != null) _HealthChip(health: report.health),
+            if (report != null)
+              _HealthChip(
+                health: report.health,
+                label: labels.describeValue(report.health),
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -368,7 +590,7 @@ class _NetworkDoctorPanelState extends State<NetworkDoctorPanel> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${progress.stage.name} · '
+            '${labels.describeValue(progress.stage)} · '
             '${progress.completedProbes}/${progress.totalProbes}',
             style: theme.textTheme.bodySmall,
           ),
@@ -408,101 +630,113 @@ class _NetworkDoctorPanelState extends State<NetworkDoctorPanel> {
       _Section(
         title: labels.summary,
         rows: <_Row>[
-          _Row('Health', report.health.name),
-          _Row('Internet', _yesNo(report.hasInternet)),
-          _Row('Transports', _describeTransports(report.transports)),
-          _Row('IPv4 route', _yesNo(report.ipv4Available)),
-          _Row('IPv6 route', _yesNo(report.ipv6Available)),
+          _Row(labels.health, labels.describeValue(report.health)),
+          _Row(labels.internet, _yesNo(report.hasInternet)),
+          _Row(labels.transports, _describeTransports(report.transports)),
+          _Row(labels.ipv4Route, _yesNo(report.ipv4Available)),
+          _Row(labels.ipv6Route, _yesNo(report.ipv6Available)),
           if (report.captivePortalSuspected)
-            const _Row('Captive portal', 'suspected'),
-          _Row('Duration', _describeDuration(report.totalDuration)),
-          _Row('Generated', report.generatedAt.toLocal().toString()),
+            _Row(labels.captivePortal, labels.captivePortalSuspected),
+          _Row(labels.duration, _describeDuration(report.totalDuration)),
+          _Row(labels.generated, labels.describeTime(report.generatedAt)),
         ],
       ),
       if (wifi != null)
         _Section(
           title: labels.wifi,
           rows: <_Row>[
-            _Row('SSID', wifi.ssid),
-            _Row('BSSID', wifi.bssid),
-            _Row('IPv4', wifi.ipv4),
-            _Row('IPv6', wifi.ipv6),
-            _Row('Subnet mask', wifi.subnetMask),
-            _Row('Broadcast', wifi.broadcast),
-            _Row('Gateway', wifi.gateway),
+            _Row(labels.ssid, wifi.ssid),
+            _Row(labels.bssid, wifi.bssid),
+            _Row(labels.ipv4, wifi.ipv4),
+            _Row(labels.ipv6, wifi.ipv6),
+            _Row(labels.subnetMask, wifi.subnetMask),
+            _Row(labels.broadcast, wifi.broadcast),
+            _Row(labels.gateway, wifi.gateway),
           ],
         ),
       if (platform != null)
         _Section(
           title: labels.platform,
           rows: <_Row>[
-            _Row('Interface', platform.interfaceName),
+            _Row(labels.interfaceName, platform.interfaceName),
             _Row(
-              'DNS servers',
+              labels.dnsServers,
               platform.dnsServers.isEmpty
                   ? null
                   : platform.dnsServers.join(', '),
             ),
             _Row(
-              'Routes',
+              labels.routes,
               platform.routes.isEmpty ? null : platform.routes.join(', '),
             ),
-            _Row('MTU', platform.mtu?.toString()),
-            _Row('Proxy', platform.proxy),
-            _Row('Private DNS', platform.privateDnsServerName),
-            _Row('Metered', _optionalYesNo(platform.isMetered)),
-            _Row('Expensive', _optionalYesNo(platform.isExpensive)),
-            _Row('Constrained', _optionalYesNo(platform.isConstrained)),
-            _Row('Validated', _optionalYesNo(platform.isValidated)),
+            _Row(labels.mtu, platform.mtu?.toString()),
+            _Row(labels.proxy, platform.proxy),
+            _Row(labels.privateDns, platform.privateDnsServerName),
+            _Row(labels.metered, _optionalYesNo(platform.isMetered)),
+            _Row(labels.expensive, _optionalYesNo(platform.isExpensive)),
+            _Row(labels.constrained, _optionalYesNo(platform.isConstrained)),
+            _Row(labels.validated, _optionalYesNo(platform.isValidated)),
             _Row(
-              'Captive portal',
+              labels.captivePortal,
               _optionalYesNo(platform.captivePortalDetected),
             ),
-            _Row('Path status', platform.pathStatus.name),
-            _Row('Local network', platform.localNetworkPermission.name),
+            _Row(labels.pathStatus, labels.describeValue(platform.pathStatus)),
+            _Row(
+              labels.localNetwork,
+              labels.describeValue(platform.localNetworkPermission),
+            ),
           ],
         ),
       if (gateway != null)
         _Section(
           title: labels.gateway,
           rows: <_Row>[
-            _Row('Address', gateway.address),
-            _Row('Reachability', gateway.reachability.name),
-            _Row('Tested ports', gateway.testedPorts.join(', ')),
-            _Row('Duration', _describeDuration(gateway.duration)),
+            _Row(labels.address, gateway.address),
+            _Row(
+              labels.reachability,
+              labels.describeValue(gateway.reachability),
+            ),
+            _Row(labels.testedPorts, gateway.testedPorts.join(', ')),
+            _Row(labels.duration, _describeDuration(gateway.duration)),
           ],
         ),
       if (quality != null)
         _Section(
           title: labels.quality,
           rows: <_Row>[
-            _Row('Method', quality.method.name),
-            _Row('Target', '${quality.targetHost}:${quality.targetPort}'),
+            _Row(labels.method, labels.describeValue(quality.method)),
             _Row(
-              'Samples',
-              '${quality.successfulSamples}/${quality.sampleCount} succeeded',
+              labels.target,
+              quality.method == NetworkQualityMeasurementMethod.icmpEcho
+                  ? quality.targetHost
+                  : '${quality.targetHost}:${quality.targetPort}',
             ),
-            _Row('Minimum', _describeMs(quality.minimumLatencyMs)),
-            _Row('Average', _describeMs(quality.averageLatencyMs)),
-            _Row('p95', _describeMs(quality.p95LatencyMs)),
-            _Row('Maximum', _describeMs(quality.maximumLatencyMs)),
-            _Row('Jitter', _describeMs(quality.jitterMs)),
-            _Row('Failed samples', '${quality.packetLossPercent.round()}%'),
+            _Row(
+              labels.successfulSamples,
+              '${quality.successfulSamples}/${quality.sampleCount}',
+            ),
+            _Row(labels.minimum, _describeMs(quality.minimumLatencyMs)),
+            _Row(labels.average, _describeMs(quality.averageLatencyMs)),
+            _Row(labels.p95, _describeMs(quality.p95LatencyMs)),
+            _Row(labels.maximum, _describeMs(quality.maximumLatencyMs)),
+            _Row(labels.jitter, _describeMs(quality.jitterMs)),
+            _Row(labels.failedSamples, '${quality.packetLossPercent.round()}%'),
           ],
         ),
-      _ProbeSection(title: labels.probes, probes: report.probes),
+      _ProbeSection(labels: labels, probes: report.probes),
     ];
   }
 
-  static String _yesNo(bool value) => value ? 'yes' : 'no';
+  String _yesNo(bool value) => value ? widget.labels.yes : widget.labels.no;
 
-  static String? _optionalYesNo(bool? value) =>
-      value == null ? null : _yesNo(value);
+  String? _optionalYesNo(bool? value) => value == null ? null : _yesNo(value);
 
-  static String _describeTransports(List<NetworkTransport> transports) =>
-      transports.isEmpty
-      ? NetworkTransport.none.name
-      : transports.map((NetworkTransport e) => e.name).join(', ');
+  String _describeTransports(List<NetworkTransport> transports) =>
+      (transports.isEmpty
+              ? const <NetworkTransport>[NetworkTransport.none]
+              : transports)
+          .map(widget.labels.describeValue)
+          .join(', ');
 
   static String? _describeDuration(Duration? value) =>
       value == null ? null : '${value.inMilliseconds} ms';
@@ -512,9 +746,10 @@ class _NetworkDoctorPanelState extends State<NetworkDoctorPanel> {
 }
 
 class _HealthChip extends StatelessWidget {
-  const _HealthChip({required this.health});
+  const _HealthChip({required this.health, required this.label});
 
   final NetworkHealth health;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -542,7 +777,7 @@ class _HealthChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        health.name,
+        label,
         style: Theme.of(
           context,
         ).textTheme.labelLarge?.copyWith(color: foreground),
@@ -611,9 +846,9 @@ class _Section extends StatelessWidget {
 }
 
 class _ProbeSection extends StatelessWidget {
-  const _ProbeSection({required this.title, required this.probes});
+  const _ProbeSection({required this.labels, required this.probes});
 
-  final String title;
+  final NetworkDoctorPanelLabels labels;
   final List<NetworkProbeResult> probes;
 
   @override
@@ -626,7 +861,7 @@ class _ProbeSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text(title, style: theme.textTheme.titleMedium),
+        Text(labels.probes, style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
         for (final probe in probes)
           Padding(
@@ -656,13 +891,15 @@ class _ProbeSection extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         probe.duration == null
-                            ? probe.name
-                            : '${probe.name} · ${probe.duration!.inMilliseconds} ms',
+                            ? labels.describeProbeName(probe)
+                            : '${labels.describeProbeName(probe)} · '
+                                  '${probe.duration!.inMilliseconds} ms',
                         style: theme.textTheme.bodyMedium,
                       ),
-                      if (probe.message != null)
+                      if (labels.describeProbeMessage(probe)
+                          case final message?)
                         Text(
-                          probe.message!,
+                          message,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),

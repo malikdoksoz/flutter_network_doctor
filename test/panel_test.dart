@@ -94,6 +94,71 @@ List<MethodCall> recordPlatformCalls(WidgetTester tester) {
   return calls;
 }
 
+/// Labels that mark every text, so an untranslated one stands out.
+NetworkDoctorPanelLabels _translatedLabels() => NetworkDoctorPanelLabels(
+  title: 'ç:title',
+  run: 'ç:run',
+  running: 'ç:running',
+  cancel: 'ç:cancel',
+  copy: 'ç:copy',
+  copied: 'ç:copied',
+  share: 'ç:share',
+  empty: 'ç:empty',
+  cancelled: 'ç:cancelled',
+  summary: 'ç:summary',
+  wifi: 'ç:wifi',
+  platform: 'ç:platform',
+  gateway: 'ç:gateway',
+  quality: 'ç:quality',
+  probes: 'ç:probes',
+  health: 'ç:health',
+  internet: 'ç:internet',
+  transports: 'ç:transports',
+  ipv4Route: 'ç:ipv4Route',
+  ipv6Route: 'ç:ipv6Route',
+  captivePortal: 'ç:captivePortal',
+  duration: 'ç:duration',
+  generated: 'ç:generated',
+  ssid: 'ç:ssid',
+  bssid: 'ç:bssid',
+  ipv4: 'ç:ipv4',
+  ipv6: 'ç:ipv6',
+  subnetMask: 'ç:subnetMask',
+  broadcast: 'ç:broadcast',
+  interfaceName: 'ç:interfaceName',
+  dnsServers: 'ç:dnsServers',
+  routes: 'ç:routes',
+  mtu: 'ç:mtu',
+  proxy: 'ç:proxy',
+  privateDns: 'ç:privateDns',
+  metered: 'ç:metered',
+  expensive: 'ç:expensive',
+  constrained: 'ç:constrained',
+  validated: 'ç:validated',
+  pathStatus: 'ç:pathStatus',
+  localNetwork: 'ç:localNetwork',
+  address: 'ç:address',
+  reachability: 'ç:reachability',
+  testedPorts: 'ç:testedPorts',
+  method: 'ç:method',
+  target: 'ç:target',
+  successfulSamples: 'ç:successfulSamples',
+  minimum: 'ç:minimum',
+  average: 'ç:average',
+  p95: 'ç:p95',
+  maximum: 'ç:maximum',
+  jitter: 'ç:jitter',
+  failedSamples: 'ç:failedSamples',
+  yes: 'ç:yes',
+  no: 'ç:no',
+  captivePortalSuspected: 'ç:suspected',
+  describeValue: (Enum value) => 'ç:${value.name}',
+  describeTime: (DateTime value) => 'ç:${value.year}',
+  describeProbeName: (NetworkProbeResult probe) => 'ç:${probe.name}',
+  describeProbeMessage: (NetworkProbeResult probe) => 'ç:${probe.status.name}',
+  describeError: (Object error) => 'ç:$error',
+);
+
 void main() {
   testWidgets('runs a diagnosis on start and renders its result', (
     WidgetTester tester,
@@ -171,6 +236,85 @@ void main() {
     expect(find.text('Office Wi-Fi'), findsOneWidget);
     expect(find.text('reachable'), findsOneWidget);
     expect(find.text('12.0 ms'), findsOneWidget);
+  });
+
+  testWidgets('every text of the panel can be translated', (
+    WidgetTester tester,
+  ) async {
+    final report = buildReport();
+    final doctor = FlutterNetworkDoctor(httpClient: FakeEndpoints().client());
+    addTearDown(doctor.dispose);
+
+    Future<Set<String>> visibleTexts(NetworkDoctorPanelLabels labels) async {
+      await pumpPanel(
+        tester,
+        NetworkDoctorPanel(
+          key: UniqueKey(),
+          doctor: doctor,
+          initialReport: NetworkDoctorReport(
+            generatedAt: report.generatedAt,
+            transports: report.transports,
+            hasInternet: report.hasInternet,
+            health: report.health,
+            probes: report.probes,
+            ipv4Available: report.ipv4Available,
+            ipv6Available: report.ipv6Available,
+            totalDuration: report.totalDuration,
+            wifi: report.wifi,
+            platform: const PlatformNetworkInfo(
+              dnsServers: <String>['192.168.1.1'],
+              routes: <String>['0.0.0.0/0'],
+              interfaceName: 'en0',
+              mtu: 1500,
+              proxy: '10.0.0.1:80',
+              privateDnsServerName: '10.0.0.2',
+              isMetered: false,
+              isExpensive: false,
+              isConstrained: false,
+              isValidated: true,
+              captivePortalDetected: false,
+              pathStatus: NetworkPathStatus.satisfied,
+            ),
+            gatewayReachability: report.gatewayReachability,
+            networkQuality: report.networkQuality,
+            captivePortalSuspected: true,
+          ),
+          runOnStart: false,
+          onShare: (_) {},
+          labels: labels,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return <String>{
+        for (final text in tester.widgetList<Text>(find.byType(Text)))
+          ?text.data,
+        for (final text in tester.widgetList<SelectableText>(
+          find.byType(SelectableText),
+        ))
+          ?text.data,
+      };
+    }
+
+    final english = await visibleTexts(const NetworkDoctorPanelLabels());
+    final translated = await visibleTexts(_translatedLabels());
+
+    // Only values that read the same in every language may stay unchanged.
+    expect(
+      english
+          .intersection(translated)
+          .where(
+            (String text) =>
+                !RegExp(r'^[\d.:/,% ]+( ms)?$').hasMatch(text) &&
+                !<String>[
+                  'Office Wi-Fi',
+                  'aa:bb:cc:dd:ee:ff',
+                  'en0',
+                ].contains(text),
+          ),
+      isEmpty,
+    );
+    expect(translated, contains('ç:healthy'));
+    expect(translated, contains('ç:http:probe.example · 12 ms'));
   });
 
   testWidgets('copies a redacted report to the clipboard', (

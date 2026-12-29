@@ -33,6 +33,7 @@ class _NetworkDoctorPageState extends State<_NetworkDoctorPage> {
   NetworkDoctorCancellationToken? _cancellationToken;
   String _status = 'Ready';
   bool _running = false;
+  bool _measuringSpeed = false;
 
   @override
   void initState() {
@@ -121,6 +122,28 @@ class _NetworkDoctorPageState extends State<_NetworkDoctorPage> {
     }
   }
 
+  Future<void> _measureSpeed() async {
+    setState(() {
+      _measuringSpeed = true;
+      _status = 'Measuring speed…';
+    });
+    // Transfers up to 30 MB, so it only ever runs from this button.
+    final result = await _doctor.measureSpeed();
+    if (mounted) {
+      setState(() {
+        _measuringSpeed = false;
+        _status =
+            'Download ${_describeSpeed(result.download)}, '
+            'upload ${_describeSpeed(result.upload)}';
+      });
+    }
+  }
+
+  static String _describeSpeed(NetworkTransferResult? result) {
+    final speed = result?.megabitsPerSecond;
+    return speed == null ? 'failed' : '${speed.toStringAsFixed(1)} Mbit/s';
+  }
+
   static String _describeTransports(List<NetworkTransport> transports) =>
       transports.map((NetworkTransport e) => e.name).join(', ');
 
@@ -169,10 +192,24 @@ class _NetworkDoctorPageState extends State<_NetworkDoctorPage> {
           label: Text(_running ? 'Running…' : 'Run diagnostics'),
         ),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => unawaited(_openSupportPanel()),
-          icon: const Icon(Icons.support_agent),
-          label: const Text('Open support panel'),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => unawaited(_openSupportPanel()),
+                icon: const Icon(Icons.support_agent),
+                label: const Text('Support panel'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _measuringSpeed ? null : _measureSpeed,
+                icon: const Icon(Icons.speed),
+                label: const Text('Speed test'),
+              ),
+            ),
+          ],
         ),
         if (_running) ...<Widget>[
           const SizedBox(height: 8),

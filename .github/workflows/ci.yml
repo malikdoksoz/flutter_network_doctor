@@ -34,6 +34,10 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
+      - name: Allow ICMP sockets
+        run: |
+          sysctl net.ipv4.ping_group_range
+          sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: flutter test
       - run: flutter test --platform chrome
       - run: flutter test
@@ -101,6 +105,11 @@ jobs:
       - name: Install Linux runtime dependencies
         if: matrix.target == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev ninja-build xvfb
+      - name: Allow ICMP sockets
+        if: matrix.target == 'Linux'
+        run: |
+          sysctl net.ipv4.ping_group_range
+          sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: flutter pub get
       - run: ${{ matrix.command }}
 

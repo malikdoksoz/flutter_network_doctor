@@ -2,11 +2,13 @@ import 'dart:math' as math;
 
 import 'models.dart';
 
-/// Builds public quality metrics from ordered TCP sample durations.
+/// Builds public quality metrics from ordered sample durations.
 NetworkQualityResult calculateNetworkQuality({
   required String host,
   required int port,
   required List<Duration?> samples,
+  NetworkQualityMeasurementMethod method =
+      NetworkQualityMeasurementMethod.tcpConnect,
 }) {
   if (samples.isEmpty) {
     throw ArgumentError.value(samples, 'samples', 'Must not be empty.');
@@ -44,7 +46,7 @@ NetworkQualityResult calculateNetworkQuality({
   }
 
   return NetworkQualityResult(
-    method: NetworkQualityMeasurementMethod.tcpConnect,
+    method: method,
     targetHost: host,
     targetPort: port,
     sampleCount: samples.length,

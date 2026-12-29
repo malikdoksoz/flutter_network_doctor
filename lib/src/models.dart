@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'json_reading.dart';
+
 /// Network transports that may currently be active.
 enum NetworkTransport {
   /// Wi-Fi.
@@ -91,6 +93,9 @@ enum NetworkHealth {
 enum NetworkQualityMeasurementMethod {
   /// Repeated TCP connection setup measurements.
   tcpConnect,
+
+  /// Repeated ICMP echo requests, commonly known as ping.
+  icmpEcho,
 }
 
 /// Availability state of an Apple network path snapshot.
@@ -128,6 +133,21 @@ final class GatewayReachabilityResult {
     required this.duration,
   }) : testedPorts = List<int>.unmodifiable(testedPorts);
 
+  /// Restores a result written by [toJson].
+  ///
+  /// Throws a [FormatException] when [json] is not a valid result.
+  factory GatewayReachabilityResult.fromJson(Map<String, Object?> json) =>
+      GatewayReachabilityResult(
+        address: readValue(json, 'address'),
+        testedPorts: readList(json, 'testedPorts'),
+        reachability: readEnum(
+          json,
+          'reachability',
+          GatewayReachability.values,
+        ),
+        duration: readMilliseconds(json, 'durationMs') ?? Duration.zero,
+      );
+
   /// Gateway address that was tested.
   final String address;
 
@@ -152,8 +172,9 @@ final class GatewayReachabilityResult {
 
 /// Aggregated quality metrics from repeated network samples.
 ///
-/// [packetLossPercent] is the percentage of failed TCP connection samples. It
-/// is not an ICMP packet-loss measurement.
+/// [packetLossPercent] is the percentage of failed samples. It is an ICMP
+/// packet-loss measurement only when [method] is
+/// [NetworkQualityMeasurementMethod.icmpEcho].
 final class NetworkQualityResult {
   /// Creates a network quality result.
   NetworkQualityResult({
@@ -172,40 +193,67 @@ final class NetworkQualityResult {
     this.jitterMs,
   }) : samplesMs = List<double?>.unmodifiable(samplesMs);
 
+  /// Restores a result written by [toJson].
+  ///
+  /// Throws a [FormatException] when [json] is not a valid result.
+  factory NetworkQualityResult.fromJson(Map<String, Object?> json) =>
+      NetworkQualityResult(
+        method: readEnum(
+          json,
+          'method',
+          NetworkQualityMeasurementMethod.values,
+        ),
+        targetHost: readValue(json, 'targetHost'),
+        targetPort: readValue(json, 'targetPort'),
+        sampleCount: readValue(json, 'sampleCount'),
+        successfulSamples: readValue(json, 'successfulSamples'),
+        failedSamples: readValue(json, 'failedSamples'),
+        packetLossPercent: readValue<num>(json, 'packetLossPercent').toDouble(),
+        samplesMs: <double?>[
+          for (final sample in readList<num?>(json, 'samplesMs'))
+            sample?.toDouble(),
+        ],
+        minimumLatencyMs: readDouble(json, 'minimumLatencyMs'),
+        averageLatencyMs: readDouble(json, 'averageLatencyMs'),
+        p95LatencyMs: readDouble(json, 'p95LatencyMs'),
+        maximumLatencyMs: readDouble(json, 'maximumLatencyMs'),
+        jitterMs: readDouble(json, 'jitterMs'),
+      );
+
   /// Measurement transport.
   final NetworkQualityMeasurementMethod method;
 
   /// Host sampled by the measurement.
   final String targetHost;
 
-  /// TCP port sampled by the measurement.
+  /// TCP port sampled by the measurement, or 0 for ICMP, which has no ports.
   final int targetPort;
 
   /// Number of requested samples.
   final int sampleCount;
 
-  /// Number of samples that established a TCP connection.
+  /// Number of samples that were answered.
   final int successfulSamples;
 
   /// Number of failed or timed-out samples.
   final int failedSamples;
 
-  /// Percentage of failed TCP samples from 0 to 100.
+  /// Percentage of failed samples from 0 to 100.
   final double packetLossPercent;
 
-  /// Per-sample connection latency in milliseconds; `null` marks a failure.
+  /// Per-sample latency in milliseconds; `null` marks a failure.
   final List<double?> samplesMs;
 
-  /// Lowest successful connection latency in milliseconds.
+  /// Lowest successful latency in milliseconds.
   final double? minimumLatencyMs;
 
-  /// Mean successful connection latency in milliseconds.
+  /// Mean successful latency in milliseconds.
   final double? averageLatencyMs;
 
   /// Nearest-rank 95th percentile latency in milliseconds.
   final double? p95LatencyMs;
 
-  /// Highest successful connection latency in milliseconds.
+  /// Highest successful latency in milliseconds.
   final double? maximumLatencyMs;
 
   /// Mean absolute difference between consecutive successful samples.
@@ -241,6 +289,29 @@ final class NetworkProbeResult {
     this.errorCode,
     this.metadata = const <String, Object?>{},
   });
+
+  /// Restores a result written by [toJson].
+  ///
+  /// Throws a [FormatException] when [json] is not a valid result.
+  factory NetworkProbeResult.fromJson(Map<String, Object?> json) =>
+      NetworkProbeResult(
+        name: readValue(json, 'name'),
+        status: readEnum(json, 'status', ProbeStatus.values),
+        duration: readMilliseconds(json, 'durationMs'),
+        message: readOptional(json, 'message'),
+        errorCode: json['errorCode'] == null
+            ? null
+            : readEnum(
+                json,
+                'errorCode',
+                NetworkProbeErrorCode.values,
+                fallback: NetworkProbeErrorCode.unknown,
+              ),
+        metadata: Map<String, Object?>.unmodifiable(
+          readOptional<Map<String, Object?>>(json, 'metadata') ??
+              const <String, Object?>{},
+        ),
+      );
 
   /// Probe name.
   final String name;
@@ -280,6 +351,27 @@ final class NetworkProbeResult {
             : metadata,
       };
 }
+
+/// Reads the `transports` list shared by reports and status snapshots.
+List<NetworkTransport> transportsFromJson(Map<String, Object?> json) =>
+    List<NetworkTransport>.unmodifiable(<NetworkTransport>[
+      for (final name in readList<String>(json, 'transports'))
+        enumByName(
+          name,
+          'transports',
+          NetworkTransport.values,
+          fallback: NetworkTransport.other,
+        ),
+    ]);
+
+/// Reads the `probes` list shared by reports and status snapshots.
+List<NetworkProbeResult> probesFromJson(Map<String, Object?> json) =>
+    List<NetworkProbeResult>.unmodifiable(
+      readList<Map<String, Object?>>(
+        json,
+        'probes',
+      ).map(NetworkProbeResult.fromJson),
+    );
 
 /// Prefix of HTTP probe names, which is followed by the probed host.
 const _httpProbePrefix = 'http:';
@@ -351,6 +443,21 @@ final class WifiNetworkInfo {
     this.broadcast,
     this.gateway,
   });
+
+  /// Restores metadata written by [toJson].
+  ///
+  /// Redacted values are restored as the placeholder they were replaced with.
+  /// Throws a [FormatException] when [json] is not valid metadata.
+  factory WifiNetworkInfo.fromJson(Map<String, Object?> json) =>
+      WifiNetworkInfo(
+        ssid: readOptional(json, 'ssid'),
+        bssid: readOptional(json, 'bssid'),
+        ipv4: readOptional(json, 'ipv4'),
+        ipv6: readOptional(json, 'ipv6'),
+        subnetMask: readOptional(json, 'subnetMask'),
+        broadcast: readOptional(json, 'broadcast'),
+        gateway: readOptional(json, 'gateway'),
+      );
 
   /// Service set identifier (Wi-Fi name), when available.
   final String? ssid;
@@ -447,6 +554,39 @@ final class PlatformNetworkInfo {
     this.pathStatus = NetworkPathStatus.unknown,
     this.localNetworkPermission = LocalNetworkPermissionStatus.unsupported,
   });
+
+  /// Restores information written by [toJson].
+  ///
+  /// Throws a [FormatException] when [json] is not valid information.
+  factory PlatformNetworkInfo.fromJson(Map<String, Object?> json) =>
+      PlatformNetworkInfo(
+        dnsServers: readList(json, 'dnsServers'),
+        routes: readList(json, 'routes'),
+        interfaceName: readOptional(json, 'interfaceName'),
+        mtu: readOptional(json, 'mtu'),
+        proxy: readOptional(json, 'proxy'),
+        privateDnsServerName: readOptional(json, 'privateDnsServerName'),
+        isMetered: readOptional(json, 'isMetered'),
+        isExpensive: readOptional(json, 'isExpensive'),
+        isConstrained: readOptional(json, 'isConstrained'),
+        isValidated: readOptional(json, 'isValidated'),
+        captivePortalDetected: readOptional(json, 'captivePortalDetected'),
+        supportsIpv4: readOptional(json, 'supportsIpv4'),
+        supportsIpv6: readOptional(json, 'supportsIpv6'),
+        supportsDns: readOptional(json, 'supportsDns'),
+        pathStatus: readEnum(
+          json,
+          'pathStatus',
+          NetworkPathStatus.values,
+          fallback: NetworkPathStatus.unknown,
+        ),
+        localNetworkPermission: readEnum(
+          json,
+          'localNetworkPermission',
+          LocalNetworkPermissionStatus.values,
+          fallback: LocalNetworkPermissionStatus.unknown,
+        ),
+      );
 
   /// DNS server addresses configured for the active link.
   final List<String> dnsServers;
@@ -546,6 +686,44 @@ final class NetworkDoctorReport {
     this.captivePortalSuspected = false,
   });
 
+  /// Restores a report written by [toJson], for example one attached to a
+  /// support ticket.
+  ///
+  /// Redacted values are restored as the placeholder they were replaced with,
+  /// and [generatedAt] is in UTC. Throws a [FormatException] when [json] is not
+  /// a report, or was written by an incompatible version of this package.
+  factory NetworkDoctorReport.fromJson(Map<String, Object?> json) {
+    checkSchemaVersion(json);
+    return NetworkDoctorReport(
+      generatedAt: DateTime.parse(readValue(json, 'generatedAt')),
+      transports: transportsFromJson(json),
+      hasInternet: readValue(json, 'hasInternet'),
+      health: readEnum(
+        json,
+        'health',
+        NetworkHealth.values,
+        fallback: NetworkHealth.unknown,
+      ),
+      probes: probesFromJson(json),
+      ipv4Available: readValue(json, 'ipv4Available'),
+      ipv6Available: readValue(json, 'ipv6Available'),
+      totalDuration: readMilliseconds(json, 'totalDurationMs'),
+      wifi: readObject(json, 'wifi', WifiNetworkInfo.fromJson),
+      platform: readObject(json, 'platform', PlatformNetworkInfo.fromJson),
+      gatewayReachability: readObject(
+        json,
+        'gatewayReachability',
+        GatewayReachabilityResult.fromJson,
+      ),
+      networkQuality: readObject(
+        json,
+        'networkQuality',
+        NetworkQualityResult.fromJson,
+      ),
+      captivePortalSuspected: readValue(json, 'captivePortalSuspected'),
+    );
+  }
+
   /// Time at which the report was produced.
   final DateTime generatedAt;
 
@@ -579,10 +757,10 @@ final class NetworkDoctorReport {
   /// Local Wi-Fi gateway reachability, when enabled and available.
   final GatewayReachabilityResult? gatewayReachability;
 
-  /// Repeated TCP connection quality metrics, when enabled and supported.
+  /// Repeated connection quality metrics, when enabled and supported.
   final NetworkQualityResult? networkQuality;
 
-  /// Heuristic indication that HTTP probes were redirected unexpectedly.
+  /// Heuristic indication that a captive portal intercepted HTTP requests.
   ///
   /// This is not proof of a captive portal and should be treated as a hint.
   final bool captivePortalSuspected;

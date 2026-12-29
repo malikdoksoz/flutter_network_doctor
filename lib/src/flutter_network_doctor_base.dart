@@ -15,6 +15,8 @@ import 'network_doctor_monitor.dart';
 import 'network_status.dart';
 import 'probes/platform_probe.dart';
 import 'run_cancellation.dart';
+import 'speed_test.dart';
+import 'speed_test_runner.dart';
 
 /// Runs a structured set of network diagnostics and returns one report.
 final class FlutterNetworkDoctor {
@@ -49,6 +51,12 @@ final class FlutterNetworkDoctor {
     Duration(milliseconds: 75),
     Duration(milliseconds: 200),
   ];
+
+  /// Part of the overall deadline the captive portal probe leaves unused.
+  ///
+  /// The probe runs after the others, so it must not turn a run that was about
+  /// to report a missing connection into one that exceeds its deadline.
+  static const Duration _captivePortalMargin = Duration(milliseconds: 150);
 
   /// Runs all enabled checks and produces a single immutable report.
   ///
@@ -90,8 +98,8 @@ final class FlutterNetworkDoctor {
         onProgress,
         NetworkDoctorProgress(
           stage: NetworkDoctorProgressStage.completed,
-          completedProbes: totalProbes,
-          totalProbes: totalProbes,
+          completedProbes: report.probes.length,
+          totalProbes: report.probes.length,
         ),
       );
       return report;
@@ -142,7 +150,9 @@ final class FlutterNetworkDoctor {
     Future<NetworkQualityProbeOutcome>? networkQualityOutcomeFuture;
 
     for (final endpoint in config.internetEndpoints) {
-      probeFutures.add(_httpProbe(endpoint, config.timeout, cancellation));
+      probeFutures.add(
+        _httpProbe(endpoint, config.httpHeaders, config.timeout, cancellation),
+      );
     }
 
     if (config.includeDnsProbe) {
@@ -217,6 +227,7 @@ final class FlutterNetworkDoctor {
     }
     if (config.includeNetworkQualityProbe) {
       networkQualityOutcomeFuture = _platformProbe.networkQuality(
+        config.networkQualityMethod,
         config.networkQualityHost,
         config.networkQualityPort,
         config.networkQualitySampleCount,
@@ -248,7 +259,7 @@ final class FlutterNetworkDoctor {
       });
     });
 
-    final probes = await Future.wait(trackedProbes);
+    final probes = <NetworkProbeResult>[...await Future.wait(trackedProbes)];
     final platformInfo = (await nativeOutcomeFuture)?.info;
     final gatewayReachability = (await gatewayOutcomeFuture)?.result;
     final networkQuality = (await networkQualityOutcomeFuture)?.result;
@@ -262,14 +273,38 @@ final class FlutterNetworkDoctor {
 
     final ipv4Result = _findProbe(probes, 'ipv4');
     final ipv6Result = _findProbe(probes, 'ipv6');
+    final hasTransport = transports.any(
+      (NetworkTransport transport) => transport != NetworkTransport.none,
+    );
+    final captivePortal =
+        config.includeCaptivePortalProbe &&
+            !hasInternet &&
+            (hasTransport || !connectivity.succeeded)
+        ? await _captivePortalProbe(
+            config.captivePortalEndpoint,
+            config.timeout,
+            config.overallTimeout - stopwatch.elapsed,
+            cancellation,
+          )
+        : null;
+    if (captivePortal != null) {
+      probes.add(captivePortal.probe);
+      _emitProgress(
+        onProgress,
+        NetworkDoctorProgress(
+          stage: NetworkDoctorProgressStage.probing,
+          completedProbes: probes.length,
+          totalProbes: probes.length,
+          latestProbe: captivePortal.probe,
+        ),
+      );
+    }
     final captivePortalSuspected = _suspectsCaptivePortal(
       hasInternet: hasInternet,
       httpProbes: httpProbes,
-      nativeCaptivePortalDetected: platformInfo?.captivePortalDetected ?? false,
-    );
-
-    final hasTransport = transports.any(
-      (NetworkTransport transport) => transport != NetworkTransport.none,
+      captivePortalDetected:
+          (platformInfo?.captivePortalDetected ?? false) ||
+          (captivePortal?.detected ?? false),
     );
     final health = _evaluateHealth(
       hasTransport: hasTransport,
@@ -348,16 +383,23 @@ final class FlutterNetworkDoctor {
         );
       }
 
-      final probes = await Future.wait(<Future<NetworkProbeResult>>[
-        for (final endpoint in effectiveConfig.endpoints)
-          _httpProbe(endpoint, effectiveConfig.timeout, cancellation),
-        if (effectiveConfig.includeDnsProbe)
-          _platformProbe.dns(
-            effectiveConfig.dnsHost,
-            effectiveConfig.timeout,
-            cancellation,
-          ),
-      ]);
+      final probes = <NetworkProbeResult>[
+        ...await Future.wait(<Future<NetworkProbeResult>>[
+          for (final endpoint in effectiveConfig.endpoints)
+            _httpProbe(
+              endpoint,
+              effectiveConfig.httpHeaders,
+              effectiveConfig.timeout,
+              cancellation,
+            ),
+          if (effectiveConfig.includeDnsProbe)
+            _platformProbe.dns(
+              effectiveConfig.dnsHost,
+              effectiveConfig.timeout,
+              cancellation,
+            ),
+        ]),
+      ];
 
       final httpProbes = probes.where(
         (NetworkProbeResult result) => result.name.startsWith('http:'),
@@ -367,9 +409,24 @@ final class FlutterNetworkDoctor {
           .length;
       final hasInternet =
           successfulHttpProbes >= effectiveConfig.minimumInternetSuccesses;
+      final captivePortal =
+          effectiveConfig.includeCaptivePortalProbe &&
+              !hasInternet &&
+              (hasTransport || !connectivity.succeeded)
+          ? await _captivePortalProbe(
+              effectiveConfig.captivePortalEndpoint,
+              effectiveConfig.timeout,
+              effectiveConfig.overallTimeout - stopwatch.elapsed,
+              cancellation,
+            )
+          : null;
+      if (captivePortal != null) {
+        probes.add(captivePortal.probe);
+      }
       final captivePortalSuspected = _suspectsCaptivePortal(
         hasInternet: hasInternet,
         httpProbes: httpProbes,
+        captivePortalDetected: captivePortal?.detected ?? false,
       );
 
       stopwatch.stop();
@@ -393,6 +450,36 @@ final class FlutterNetworkDoctor {
       rethrow;
     } finally {
       stopwatch.stop();
+      await cancellation.finish();
+    }
+  }
+
+  /// Measures download and upload throughput.
+  ///
+  /// This transfers up to 30 MB with the default configuration. Start it from an
+  /// explicit user action, and never from a monitor event or a timer.
+  ///
+  /// A direction that could not be measured is reported in the result rather
+  /// than thrown. Throws [NetworkDoctorCancelledException] when
+  /// [cancellationToken] is cancelled.
+  Future<NetworkSpeedResult> measureSpeed({
+    NetworkSpeedTestConfig? config,
+    NetworkDoctorCancellationToken? cancellationToken,
+  }) async {
+    final effectiveConfig = config ?? NetworkSpeedTestConfig();
+    final cancellation = NetworkDoctorRunCancellation(
+      // Each direction already ends at its own limit; this is a safety net.
+      overallTimeout:
+          effectiveConfig.maximumDuration * 2 + const Duration(seconds: 5),
+      externalToken: cancellationToken,
+    );
+    try {
+      return await SpeedTestRunner(
+        _httpClient,
+        effectiveConfig,
+        cancellation,
+      ).run();
+    } finally {
       await cancellation.finish();
     }
   }
@@ -521,35 +608,18 @@ final class FlutterNetworkDoctor {
 
   Future<NetworkProbeResult> _httpProbe(
     Uri uri,
+    Map<String, String> headers,
     Duration timeout,
     NetworkDoctorRunCancellation cancellation,
   ) async {
     final stopwatch = Stopwatch()..start();
     try {
-      final individualAbort = Completer<void>();
-      final request =
-          http.AbortableRequest(
-              'GET',
-              uri,
-              abortTrigger: Future.any<void>(<Future<void>>[
-                cancellation.whenCancelled,
-                individualAbort.future,
-              ]),
-            )
-            ..followRedirects = false
-            ..maxRedirects = 0;
-      final response = await cancellation.guard(
-        (() async {
-          final streamedResponse = await _httpClient.send(request);
-          await streamedResponse.stream.drain<void>();
-          return streamedResponse;
-        })().timeout(
-          timeout,
-          onTimeout: () {
-            individualAbort.complete();
-            throw TimeoutException('HTTP probe timed out.', timeout);
-          },
-        ),
+      final (response, _) = await _get(
+        uri,
+        headers,
+        timeout,
+        cancellation,
+        (Stream<List<int>> body) => body.drain<void>(),
       );
       stopwatch.stop();
 
@@ -576,18 +646,133 @@ final class FlutterNetworkDoctor {
     } on Object catch (error) {
       cancellation.throwIfCancelled();
       stopwatch.stop();
-      return NetworkProbeResult(
-        name: 'http:${uri.host}',
-        status: ProbeStatus.failure,
-        duration: stopwatch.elapsed,
-        message: error.toString(),
-        errorCode: error is TimeoutException
-            ? NetworkProbeErrorCode.timeout
-            : NetworkProbeErrorCode.connection,
-        metadata: <String, Object?>{'uri': uri.toString()},
+      return _failedHttpProbe(
+        'http:${uri.host}',
+        uri,
+        stopwatch.elapsed,
+        error,
       );
     }
   }
+
+  /// Requests an endpoint that answers with an empty 204 response, so any other
+  /// successful answer or redirect comes from a captive portal.
+  ///
+  /// Returns `null` when the probe cannot run: browsers block it, and too little
+  /// of the overall deadline may be left.
+  Future<({NetworkProbeResult probe, bool detected})?> _captivePortalProbe(
+    Uri uri,
+    Duration timeout,
+    Duration remaining,
+    NetworkDoctorRunCancellation cancellation,
+  ) async {
+    final available = remaining - _captivePortalMargin;
+    if (kIsWeb || available <= Duration.zero) {
+      return null;
+    }
+    final stopwatch = Stopwatch()..start();
+    const name = 'captivePortal';
+    try {
+      final (response, hasBody) = await _get(
+        uri,
+        const <String, String>{},
+        available < timeout ? available : timeout,
+        cancellation,
+        // The first bytes already tell a sign-in page from an empty answer.
+        (Stream<List<int>> body) =>
+            body.any((List<int> chunk) => chunk.isNotEmpty),
+      );
+      final statusCode = response.statusCode;
+      // Transparent proxies are known to turn an empty 204 into an empty 200.
+      final expected = statusCode == 204 || (statusCode == 200 && !hasBody);
+      const networkAuthenticationRequired = 511;
+      final detected =
+          !expected &&
+          ((statusCode >= 200 && statusCode < 400) ||
+              statusCode == networkAuthenticationRequired);
+      return (
+        detected: detected,
+        probe: NetworkProbeResult(
+          name: name,
+          status: expected ? ProbeStatus.success : ProbeStatus.failure,
+          duration: stopwatch.elapsed,
+          message: expected
+              ? 'No captive portal answered.'
+              : detected
+              ? 'A captive portal answered instead of the endpoint.'
+              : 'Unexpected HTTP status $statusCode.',
+          errorCode: expected ? null : NetworkProbeErrorCode.httpStatus,
+          metadata: <String, Object?>{
+            'uri': uri.toString(),
+            'statusCode': statusCode,
+            'location': response.headers['location'],
+          },
+        ),
+      );
+    } on NetworkDoctorCancelledException {
+      rethrow;
+    } on NetworkDoctorTimeoutException {
+      rethrow;
+    } on Object catch (error) {
+      cancellation.throwIfCancelled();
+      return (
+        detected: false,
+        probe: _failedHttpProbe(name, uri, stopwatch.elapsed, error),
+      );
+    }
+  }
+
+  /// Sends a GET request that does not follow redirects and consumes its
+  /// response with [readBody], both within [timeout].
+  Future<(http.StreamedResponse, T)> _get<T>(
+    Uri uri,
+    Map<String, String> headers,
+    Duration timeout,
+    NetworkDoctorRunCancellation cancellation,
+    Future<T> Function(Stream<List<int>> body) readBody,
+  ) {
+    final individualAbort = Completer<void>();
+    final request =
+        http.AbortableRequest(
+            'GET',
+            uri,
+            abortTrigger: Future.any<void>(<Future<void>>[
+              cancellation.whenCancelled,
+              individualAbort.future,
+            ]),
+          )
+          ..headers.addAll(headers)
+          ..followRedirects = false
+          ..maxRedirects = 0;
+    return cancellation.guard(
+      (() async {
+        final response = await _httpClient.send(request);
+        return (response, await readBody(response.stream));
+      })().timeout(
+        timeout,
+        onTimeout: () {
+          individualAbort.complete();
+          throw TimeoutException('HTTP probe timed out.', timeout);
+        },
+      ),
+    );
+  }
+
+  static NetworkProbeResult _failedHttpProbe(
+    String name,
+    Uri uri,
+    Duration duration,
+    Object error,
+  ) => NetworkProbeResult(
+    name: name,
+    status: ProbeStatus.failure,
+    duration: duration,
+    message: error.toString(),
+    errorCode: error is TimeoutException
+        ? NetworkProbeErrorCode.timeout
+        : NetworkProbeErrorCode.connection,
+    metadata: <String, Object?>{'uri': uri.toString()},
+  );
 
   static bool _reportsAnyTransport(List<ConnectivityResult> results) => results
       .any((ConnectivityResult result) => result != ConnectivityResult.none);
@@ -605,9 +790,9 @@ final class FlutterNetworkDoctor {
   static bool _suspectsCaptivePortal({
     required bool hasInternet,
     required Iterable<NetworkProbeResult> httpProbes,
-    bool nativeCaptivePortalDetected = false,
+    required bool captivePortalDetected,
   }) =>
-      nativeCaptivePortalDetected ||
+      captivePortalDetected ||
       (!hasInternet &&
           httpProbes.any((NetworkProbeResult result) {
             final statusCode = result.metadata['statusCode'];

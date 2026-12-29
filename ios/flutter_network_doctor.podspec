@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'flutter_network_doctor'
-  s.version          = '0.6.0'
+  s.version          = '0.7.0'
   s.summary          = 'Production-grade network diagnostics for Flutter.'
   s.description      = <<-DESC
 Structured connectivity, reachability, latency, and native network diagnostics.
