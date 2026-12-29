@@ -11,7 +11,7 @@ Structured connectivity, reachability, latency, and native network diagnostics.
   s.source           = { :path => '.' }
   s.source_files     = 'flutter_network_doctor/Sources/flutter_network_doctor/**/*'
   s.dependency 'FlutterMacOS'
-  s.platform = :osx, '10.15'
+  s.platform = :osx, '12.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version = '5.0'
 end

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "flutter_network_doctor",
-    platforms: [.macOS("10.15")],
+    platforms: [.macOS("12.0")],
     products: [
         .library(name: "flutter-network-doctor", targets: ["flutter_network_doctor"])
     ],

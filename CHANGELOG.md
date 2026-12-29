@@ -1,9 +1,13 @@
 ## 0.6.0
 
-**Breaking:** requires Flutter 3.44 and Dart 3.12 or later, and the ready-made widgets now use `material_ui`.
+### Breaking Changes
 
+- Raised the minimum iOS version from 13.0 to 15.0 and the minimum macOS version from 10.15 to 12.0, matching Flutter 3.50.
+- Raised the minimum Flutter version from 3.38.1 to 3.44.0 and the minimum Dart version from 3.10 to 3.12.
 - Migrated `NetworkDoctorBanner` and `NetworkDoctorPanel` from the deprecated `package:flutter/material.dart` to `material_ui`. In an application created with a current Flutter release the previous widgets ignored the application theme, and `NetworkDoctorPanel.showAsBottomSheet` failed with "No MaterialLocalizations found". An application that still uses the `MaterialApp` from `package:flutter/material.dart` needs the short bridge described in the README. The diagnostic and monitoring APIs are unaffected.
-- Updated `connectivity_plus` to 7.3.2, `network_info_plus` to 8.2.2, and `http` to 1.7.0.
+
+### Fixes
+
 - Fixed a socket leak: TCP, IP-route, gateway, and quality probes only half-closed their connections, which kept a file descriptor open for as long as the peer did.
 - Fixed a memory leak that retained objects for every run sharing one `NetworkDoctorCancellationToken`.
 - Fixed a stalled TLS handshake ignoring the probe timeout, which failed the complete run with `NetworkDoctorTimeoutException` instead of reporting one failed probe.
@@ -14,6 +18,10 @@
 - Fixed an uncaught error when a platform connectivity stream fails while it is being torn down.
 - Fixed a refused connection being reported as an unreachable gateway on Windows.
 - Fixed the Android plugin reading the link MTU, an API 29 method, on older Android releases, where `mtu` is now `null`.
+
+### Dependencies
+
+- Updated `connectivity_plus` to 7.3.2, `network_info_plus` to 8.2.2, and `http` to 1.7.0.
 - Updated the example application to the Gradle, Android Gradle Plugin, Kotlin, and Apple deployment-target versions current Flutter releases require.
 
 ## 0.5.0

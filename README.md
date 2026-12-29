@@ -59,13 +59,13 @@ The screenshots come from a real iOS Simulator diagnostic run. Network addresses
 - Flutter 3.44.0 or later
 - Dart 3.12.0 or later, below Dart 4.0.0
 - Android API 21 or later
-- iOS 13.0 or later
-- macOS 10.15 or later
+- iOS 15.0 or later
+- macOS 12.0 or later
 - Java 17, Kotlin 2.2.0, Android Gradle Plugin 8.12.1 or later, and Gradle 8.13 or later for Android consumers
 
-The effective platform minimums come from the package's current `network_info_plus` dependency. Newer Flutter releases raise some of them on their own; Flutter 3.50, for example, builds for iOS 15 and macOS 12 or later.
+The iOS and macOS minimums match those of Flutter 3.50. The remaining platform minimums come from the package's current `network_info_plus` dependency.
 
-Applications on an older Flutter release can stay on `flutter_network_doctor: ^0.5.0`.
+Applications on an older Flutter release or Apple deployment target can stay on `flutter_network_doctor: ^0.5.0`.
 
 ## Quick start
 
