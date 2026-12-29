@@ -1,3 +1,4 @@
+import 'json_reading.dart';
 import 'models.dart';
 
 /// Lightweight snapshot of network state.
@@ -29,6 +30,28 @@ final class NetworkStatus {
     captivePortalSuspected: report.captivePortalSuspected,
   );
 
+  /// Restores a snapshot written by [toJson].
+  ///
+  /// [timestamp] is in UTC. Throws a [FormatException] when [json] is not a
+  /// snapshot, or was written by an incompatible version of this package.
+  factory NetworkStatus.fromJson(Map<String, Object?> json) {
+    checkSchemaVersion(json);
+    return NetworkStatus(
+      timestamp: DateTime.parse(readValue(json, 'timestamp')),
+      transports: transportsFromJson(json),
+      hasInternet: readValue(json, 'hasInternet'),
+      health: readEnum(
+        json,
+        'health',
+        NetworkHealth.values,
+        fallback: NetworkHealth.unknown,
+      ),
+      probes: probesFromJson(json),
+      duration: readMilliseconds(json, 'durationMs'),
+      captivePortalSuspected: readValue(json, 'captivePortalSuspected'),
+    );
+  }
+
   /// Time at which the status was observed.
   final DateTime timestamp;
 
@@ -50,7 +73,7 @@ final class NetworkStatus {
   /// Time spent producing this status.
   final Duration? duration;
 
-  /// Heuristic indication that HTTP probes were redirected unexpectedly.
+  /// Heuristic indication that a captive portal intercepted HTTP requests.
   final bool captivePortalSuspected;
 
   /// Whether at least one non-`none` network transport is active.

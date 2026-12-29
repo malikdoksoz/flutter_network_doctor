@@ -5,6 +5,7 @@ import '../cancellation.dart';
 import '../models.dart';
 import '../quality_metrics.dart';
 import '../run_cancellation.dart';
+import 'icmp_echo.dart';
 import 'platform_probe_interface.dart';
 
 /// `dart:io` implementation of lower-level network probes.
@@ -169,6 +170,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
 
   @override
   Future<NetworkQualityProbeOutcome> networkQuality(
+    NetworkQualityMeasurementMethod method,
     String host,
     int port,
     int sampleCount,
@@ -178,24 +180,52 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
   ) async {
     final totalStopwatch = Stopwatch()..start();
     final samples = <Duration?>[];
+    final isIcmp = method == NetworkQualityMeasurementMethod.icmpEcho;
+    final InternetAddress? pingTarget;
+    if (isIcmp) {
+      final lookup = await dns(host, sampleTimeout, cancellation);
+      if (!lookup.isSuccess) {
+        return NetworkQualityProbeOutcome(
+          probe: NetworkProbeResult(
+            name: 'networkQuality',
+            status: ProbeStatus.failure,
+            duration: totalStopwatch.elapsed,
+            message: lookup.message,
+            errorCode: lookup.errorCode,
+            metadata: <String, Object?>{
+              'method': method.name,
+              'targetHost': host,
+            },
+          ),
+        );
+      }
+      pingTarget = InternetAddress(
+        (lookup.metadata['addresses']! as List<String>).first,
+      );
+    } else {
+      pingTarget = null;
+    }
 
     for (var index = 0; index < sampleCount; index += 1) {
       cancellation.throwIfCancelled();
-      final sampleStopwatch = Stopwatch()..start();
-      Socket? socket;
       try {
-        socket = await _connect(host, port, sampleTimeout, cancellation);
-        sampleStopwatch.stop();
-        samples.add(sampleStopwatch.elapsed);
-      } on NetworkDoctorCancelledException {
-        rethrow;
-      } on NetworkDoctorTimeoutException {
-        rethrow;
-      } on Object {
-        sampleStopwatch.stop();
-        samples.add(null);
-      } finally {
-        socket?.destroy();
+        samples.add(
+          pingTarget == null
+              ? await _tcpSample(host, port, sampleTimeout, cancellation)
+              : await cancellation.guard(icmpEcho(pingTarget, sampleTimeout)),
+        );
+      } on IcmpUnsupportedException catch (error) {
+        return NetworkQualityProbeOutcome(
+          probe: NetworkProbeResult(
+            name: 'networkQuality',
+            status: ProbeStatus.unsupported,
+            message: error.toString(),
+            metadata: <String, Object?>{
+              'method': method.name,
+              'targetHost': host,
+            },
+          ),
+        );
       }
 
       if (index + 1 < sampleCount && sampleInterval > Duration.zero) {
@@ -205,11 +235,13 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
 
     totalStopwatch.stop();
     final result = calculateNetworkQuality(
+      method: method,
       host: host,
-      port: port,
+      port: isIcmp ? 0 : port,
       samples: samples,
     );
     final success = result.successfulSamples > 0;
+    final sampleName = isIcmp ? 'ICMP echo' : 'TCP connection';
     return NetworkQualityProbeOutcome(
       result: result,
       probe: NetworkProbeResult(
@@ -217,12 +249,35 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
         status: success ? ProbeStatus.success : ProbeStatus.failure,
         duration: totalStopwatch.elapsed,
         message: success
-            ? 'TCP connection quality samples collected.'
-            : 'Every TCP connection quality sample failed.',
+            ? '$sampleName quality samples collected.'
+            : 'Every $sampleName quality sample failed.',
         errorCode: success ? null : NetworkProbeErrorCode.connection,
         metadata: result.toJson(),
       ),
     );
+  }
+
+  /// Measures one TCP connection setup, or returns `null` when it failed.
+  static Future<Duration?> _tcpSample(
+    String host,
+    int port,
+    Duration timeout,
+    NetworkDoctorRunCancellation cancellation,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    Socket? socket;
+    try {
+      socket = await _connect(host, port, timeout, cancellation);
+      return stopwatch.elapsed;
+    } on NetworkDoctorCancelledException {
+      rethrow;
+    } on NetworkDoctorTimeoutException {
+      rethrow;
+    } on Object {
+      return null;
+    } finally {
+      socket?.destroy();
+    }
   }
 
   @override

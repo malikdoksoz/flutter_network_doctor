@@ -48,6 +48,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
 
   @override
   Future<NetworkQualityProbeOutcome> networkQuality(
+    NetworkQualityMeasurementMethod method,
     String host,
     int port,
     int sampleCount,
@@ -58,8 +59,9 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
     probe: NetworkProbeResult(
       name: 'networkQuality',
       status: ProbeStatus.unsupported,
-      message: 'TCP quality sampling is not supported on this platform.',
+      message: 'Quality sampling is not supported on this platform.',
       metadata: <String, Object?>{
+        'method': method.name,
         'targetHost': host,
         'targetPort': port,
         'sampleCount': sampleCount,

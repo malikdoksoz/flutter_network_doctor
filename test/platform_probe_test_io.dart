@@ -44,6 +44,7 @@ void registerPlatformProbeTests() {
     });
 
     final outcome = await PlatformNetworkProbeImpl().networkQuality(
+      NetworkQualityMeasurementMethod.tcpConnect,
       InternetAddress.loopbackIPv4.address,
       server.port,
       4,
@@ -58,6 +59,45 @@ void registerPlatformProbeTests() {
     expect(outcome.result?.failedSamples, 0);
     expect(outcome.result?.packetLossPercent, 0);
     expect(outcome.result?.samplesMs, hasLength(4));
+  });
+
+  test('quality probe collects ICMP samples', () async {
+    final outcome = await PlatformNetworkProbeImpl().networkQuality(
+      NetworkQualityMeasurementMethod.icmpEcho,
+      InternetAddress.loopbackIPv4.address,
+      443,
+      3,
+      const Duration(milliseconds: 300),
+      Duration.zero,
+      _cancellation(),
+    );
+
+    expect(outcome.result?.method, NetworkQualityMeasurementMethod.icmpEcho);
+    expect(outcome.result?.targetPort, 0);
+    expect(outcome.result?.samplesMs, hasLength(3));
+    // The macOS firewall can run in stealth mode, which leaves every ping
+    // unanswered, including those the machine sends to itself.
+    if (!Platform.isMacOS || outcome.probe.isSuccess) {
+      expect(outcome.probe.status, ProbeStatus.success);
+      expect(outcome.result?.packetLossPercent, 0);
+      expect(outcome.result?.averageLatencyMs, inExclusiveRange(0, 300));
+    }
+  });
+
+  test('ICMP sampling reports a host that cannot be resolved', () async {
+    final outcome = await PlatformNetworkProbeImpl().networkQuality(
+      NetworkQualityMeasurementMethod.icmpEcho,
+      'host.invalid',
+      443,
+      3,
+      const Duration(seconds: 5),
+      Duration.zero,
+      _cancellation(),
+    );
+
+    expect(outcome.result, isNull);
+    expect(outcome.probe.status, ProbeStatus.failure);
+    expect(outcome.probe.errorCode, NetworkProbeErrorCode.dnsLookup);
   });
 
   test('an expired connection timeout is reported as a timeout', () async {
@@ -186,6 +226,7 @@ void registerPlatformProbeTests() {
         await probe.ipRoute('ipv4', address, port, timeout, cancellation);
         await probe.gateway(address, <int>[port], timeout, cancellation);
         await probe.networkQuality(
+          NetworkQualityMeasurementMethod.tcpConnect,
           address,
           port,
           2,

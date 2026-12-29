@@ -18,6 +18,7 @@ void registerPlatformProbeTests() {
       cancellation,
     );
     final quality = await probe.networkQuality(
+      NetworkQualityMeasurementMethod.tcpConnect,
       '1.1.1.1',
       443,
       3,

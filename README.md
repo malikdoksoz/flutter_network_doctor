@@ -43,13 +43,16 @@ The screenshots come from a real iOS Simulator diagnostic run. Network addresses
 - DNS lookup, TCP connection, and TLS handshake timing on `dart:io` platforms
 - Separate IPv4 and IPv6 route checks
 - Optional local-gateway reachability checks
-- Optional TCP quality sampling with latency, jitter, and failed-sample rate
-- Native DNS server, route, interface, MTU, proxy, and path characteristics
+- Optional quality sampling over TCP or ICMP ping with latency, jitter, and packet loss
+- Download and upload speed tests
+- Captive portal detection, including portals that answer with a normal page
+- DNS server, route, interface, MTU, proxy, and path characteristics where supported
 - Metered, expensive, constrained, validated, and captive-portal state where supported
 - Android 17 local-network permission readiness
 - Overall deadlines, cancellation, and progress callbacks
 - Balanced, strict, and internet-only health policies
-- Versioned JSON support reports with two levels of privacy redaction
+- Versioned JSON support reports with two levels of privacy redaction, which can be read back
+- Custom HTTP headers for first-party endpoints
 - Web and WebAssembly-safe behavior: unavailable socket probes return
   `unsupported` instead of throwing
 - No analytics, telemetry, or automatic permission prompts
@@ -128,7 +131,46 @@ final report = await doctor.diagnose(
 
 Each enabled probe is isolated. A failed DNS, socket, TLS, HTTP, or Wi-Fi metadata operation is represented in the report and does not abort the whole diagnostic run.
 
-Gateway and quality probes are disabled by default because they add network traffic and diagnostic time. When enabled, `report.gatewayReachability` distinguishes a reachable local router from an unavailable gateway, while `report.networkQuality` contains the individual TCP connection samples and their aggregate metrics.
+Gateway and quality probes are disabled by default because they add network traffic and diagnostic time. When enabled, `report.gatewayReachability` distinguishes a reachable local router from an unavailable gateway, while `report.networkQuality` contains the individual samples and their aggregate metrics.
+
+Quality samples measure TCP connection setup by default. Set `networkQualityMethod: NetworkQualityMeasurementMethod.icmpEcho` to ping the host instead, which measures real packet loss. Many networks and hosts filter ICMP, so a failed ping alone does not prove a broken connection.
+
+### Send custom headers
+
+```dart
+final report = await doctor.diagnose(
+  config: NetworkDoctorConfig(
+    internetEndpoints: <Uri>[Uri.https('api.example.com', '/health')],
+    httpHeaders: const <String, String>{'x-api-key': 'your-key'},
+  ),
+);
+```
+
+The headers go to every one of the `internetEndpoints`, so replace the default third-party endpoints before adding a credential. They are never sent to the captive portal endpoint and never appear in a report. `NetworkCheckConfig` accepts the same option.
+
+## Speed test
+
+```dart
+final speed = await doctor.measureSpeed();
+
+print(speed.download?.megabitsPerSecond);
+print(speed.upload?.megabitsPerSecond);
+```
+
+A speed test transfers up to 20 MB down and 10 MB up, and ends after at most 8 seconds per direction. Run it when the user asks for it, never from a monitor event or a timer.
+
+```dart
+final speed = await doctor.measureSpeed(
+  config: NetworkSpeedTestConfig(
+    downloadBytes: 5000000,
+    includeUpload: false,
+    maximumDuration: const Duration(seconds: 5),
+  ),
+  cancellationToken: cancellationToken,
+);
+```
+
+The default endpoints belong to Cloudflare, which may limit frequent use; set `downloadEndpoint` and `uploadEndpoint` to first-party servers for regular measurements. A direction that could not be measured has `isSuccess == false` and an `errorCode` instead of throwing.
 
 ## Progress and cancellation
 
@@ -333,6 +375,26 @@ await NetworkDoctorPanel.showAsBottomSheet(context, doctor: doctor);
 
 The panel runs a diagnosis as soon as it is inserted (`runOnStart: false` waits for the run action), shows progress, allows cancelling a run, copies the report JSON to the clipboard, and hands the same JSON to `onShare` when that callback is supplied. Pass `initialReport: monitor.latestReport` to show the deep diagnosis a monitor already produced.
 
+Every text can be translated through `labels`. The `describe` callbacks translate the values that are not fixed text:
+
+```dart
+NetworkDoctorPanel(
+  labels: NetworkDoctorPanelLabels(
+    title: 'Ağ tanılama',
+    health: 'Durum',
+    yes: 'evet',
+    no: 'hayır',
+    describeValue: (Enum value) => switch (value) {
+      NetworkHealth.healthy => 'sağlıklı',
+      NetworkHealth.offline => 'çevrimdışı',
+      _ => value.name,
+    },
+    describeProbeMessage: (NetworkProbeResult probe) =>
+        probe.isSuccess ? 'Başarılı' : 'Başarısız',
+  ),
+)
+```
+
 `redactWifiIdentifiers` and `redactNetworkAddresses` default to `true` and apply to the copied and shared JSON. Values are rendered unredacted on screen, because the panel runs on the device whose network it describes; keep that in mind before asking users for screenshots.
 
 ## Health classification
@@ -367,7 +429,11 @@ The public API is usable on Android, iOS, macOS, Windows, Linux, and Web. Capabi
 | IPv4/IPv6 route check | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Gateway reachability | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | TCP quality sampling | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Native path characteristics | ✅ | ✅ | ✅ | — | — | — |
+| ICMP quality sampling | ✅ | ✅ | ✅ | ✅ | ✅*** | — |
+| Captive portal probe | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Speed test | ✅ | ✅ | ✅ | ✅ | ✅ | ✅* |
+| Active interface and IP version support | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| DNS server, route, MTU, and proxy | ✅ | — | — | ✅ | ✅ | — |
 | Metered/expensive/constrained | ✅ | ✅ | ✅ | — | — | — |
 | Android 17 permission readiness | ✅ | — | — | — | — | — |
 
@@ -375,7 +441,9 @@ The public API is usable on Android, iOS, macOS, Windows, Linux, and Web. Capabi
 
 `**` Browsers report only online and offline, so the web transport set is either `wifi` or `none`.
 
-Web returns `ProbeStatus.unsupported` for raw DNS, TCP, TLS, IP-route, and native platform checks. Linux and Windows use the complete Dart probe set but currently return `unsupported` for the additional native platform snapshot. Unsupported capabilities never cause a crash or degrade balanced health.
+`***` Needs a `net.ipv4.ping_group_range` that includes the user, which is the default on most distributions. The probe reports `unsupported` otherwise.
+
+Web returns `ProbeStatus.unsupported` for raw DNS, TCP, TLS, IP-route, and native platform checks. Linux and Windows describe the interface that holds the default route. The Linux proxy comes from environment variables such as `https_proxy`, not from desktop settings, and the Windows routes are limited to the default routes. Unsupported capabilities never cause a crash or degrade balanced health.
 
 ## Wi-Fi and local-network permissions
 
@@ -402,7 +470,23 @@ An enabled gateway probe makes a direct local-network connection. The host appli
 
 ## Captive portal detection
 
-`captivePortalSuspected` is a heuristic, not proof. It becomes true when the configured HTTP quorum fails and an endpoint responds with an unexpected redirect containing a location header. Captive portals that block requests, intercept TLS, or return a normal success page may not be detected.
+`captivePortalSuspected` is a heuristic, not proof. It becomes true when the operating system reports a portal, or when the configured HTTP quorum fails and one of the following happens:
+
+- An endpoint responds with an unexpected redirect containing a location header.
+- The captive portal probe is answered by something other than its endpoint, such as a sign-in page.
+
+The probe requests `http://cp.cloudflare.com/generate_204`, which answers with an empty response, and runs only after internet access could not be verified. It uses plain HTTP because a portal cannot answer an HTTPS request in place of the real host. Change it with `captivePortalEndpoint` or disable it with `includeCaptivePortalProbe: false`. A monitor compares its quick check with its deep diagnosis, so give both configurations the same values.
+
+A portal that blocks requests without answering them is not detected. A caller-supplied `http.Client` that enforces the Android cleartext policy or Apple App Transport Security needs an exception for the endpoint.
+
+## Read a report back
+
+```dart
+final json = jsonDecode(attachment) as Map<String, dynamic>;
+final report = NetworkDoctorReport.fromJson(json);
+```
+
+`NetworkStatus` and `NetworkSpeedResult` offer the same constructor. Redacted values are restored as the text `<redacted>`. Invalid input throws a `FormatException`.
 
 ## Privacy
 
@@ -426,9 +510,10 @@ Every JSON report includes `schemaVersion` and `totalDurationMs` so support syst
 - DNS latency measures a host lookup through the operating system resolver; it is not a direct query to every configured DNS server.
 - TCP and TLS latency measure connection setup, not bandwidth or application request latency.
 - IPv4/IPv6 checks establish TCP connections to the configured literal addresses; they are not ICMP ping tests.
+- Download speed excludes the time needed to connect. Upload speed counts only data the server acknowledged and includes the round trip of each acknowledgement, so it reads low on a fast connection with high latency. A small `downloadBytes` or `uploadBytes` lowers both results, because a connection needs time to reach its full speed.
 - Gateway reachability tries the configured TCP ports. A successful connection or an active refusal both prove that the gateway responded at the network layer.
-- Quality latency measures repeated TCP connection setup. `packetLossPercent` is the percentage of failed or timed-out TCP samples, not an ICMP packet-loss measurement.
-- Jitter is the mean absolute latency difference between consecutive successful TCP samples.
+- Quality latency measures repeated TCP connection setup, or the round trip of ICMP echo requests with `icmpEcho`. `packetLossPercent` is the percentage of failed or timed-out samples, so it describes real packet loss only with `icmpEcho`.
+- Jitter is the mean absolute latency difference between consecutive successful samples.
 - A quick check measures HTTP reachability only. It reports `offline` from the operating-system transport state without probing, so it proves the absence of a route, not the absence of internet.
 - Monitor events describe transitions between observed states, not raw operating-system notifications. Several notifications can collapse into one event, and a notification that changes nothing produces none.
 - A connectivity read reporting no transport is confirmed by a second read before it is trusted. Apple platforms restart their network path monitor after the last connectivity listener is cancelled and briefly report `none` on a device that is online.
@@ -474,7 +559,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow.
 
 ## Roadmap
 
-- Native Windows and Linux path characteristics
+- Metered state on Windows and Linux
 - Cupertino variants of the bundled widgets
 
 ## Maintainer

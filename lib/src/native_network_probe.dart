@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'cancellation.dart';
 import 'models.dart';
+import 'probes/desktop_network_info.dart';
 import 'run_cancellation.dart';
 
 /// Platform information and its associated probe result.
@@ -29,7 +30,20 @@ final class NativeNetworkProbe {
     Duration timeout,
     NetworkDoctorRunCancellation cancellation,
   ) async {
-    if (!_supportsNativeSnapshot) {
+    final Future<PlatformNetworkInfo?> Function()? read = switch ((
+      kIsWeb,
+      defaultTargetPlatform,
+    )) {
+      (
+        false,
+        TargetPlatform.android || TargetPlatform.iOS || TargetPlatform.macOS,
+      ) =>
+        _readFromChannel,
+      (false, TargetPlatform.linux || TargetPlatform.windows) =>
+        readDesktopNetworkInfo,
+      _ => null,
+    };
+    if (read == null) {
       return const NativeNetworkProbeOutcome(
         probe: NetworkProbeResult(
           name: 'platform',
@@ -42,13 +56,9 @@ final class NativeNetworkProbe {
 
     final stopwatch = Stopwatch()..start();
     try {
-      final data = await cancellation.guard(
-        _channel
-            .invokeMapMethod<String, Object?>('getNetworkSnapshot')
-            .timeout(timeout),
-      );
+      final info = await cancellation.guard(read().timeout(timeout));
       stopwatch.stop();
-      if (data == null) {
+      if (info == null) {
         return NativeNetworkProbeOutcome(
           probe: NetworkProbeResult(
             name: 'platform',
@@ -60,7 +70,6 @@ final class NativeNetworkProbe {
         );
       }
 
-      final info = _decode(data);
       return NativeNetworkProbeOutcome(
         info: info,
         probe: NetworkProbeResult(
@@ -94,11 +103,12 @@ final class NativeNetworkProbe {
     }
   }
 
-  static bool get _supportsNativeSnapshot =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS);
+  static Future<PlatformNetworkInfo?> _readFromChannel() async {
+    final data = await _channel.invokeMapMethod<String, Object?>(
+      'getNetworkSnapshot',
+    );
+    return data == null ? null : _decode(data);
+  }
 
   static PlatformNetworkInfo _decode(Map<String, Object?> data) =>
       PlatformNetworkInfo(

@@ -1,3 +1,22 @@
+## 0.7.0
+
+### New Features
+
+- Added `FlutterNetworkDoctor.measureSpeed`, a download and upload speed test with configurable endpoints, data limits, time limits, and cancellation.
+- Added ICMP ping as a quality measurement method through `networkQualityMethod: NetworkQualityMeasurementMethod.icmpEcho`, which measures real packet loss on Android, iOS, macOS, Windows, and Linux.
+- Added DNS servers, default routes, interface name, MTU, and proxy to `report.platform` on Windows and Linux.
+- Added a captive portal probe that recognizes portals answering with a normal page. It runs only when internet access could not be verified, and can be changed or disabled with `captivePortalEndpoint` and `includeCaptivePortalProbe`.
+- Added `fromJson` to `NetworkDoctorReport`, `NetworkStatus`, and every type they contain.
+- Added `httpHeaders` to `NetworkDoctorConfig` and `NetworkCheckConfig`.
+- Made every text of `NetworkDoctorPanel` translatable, including row labels, values, probe results, dates, and errors.
+
+### Behavior Changes
+
+- `NetworkQualityMeasurementMethod` has a new value, `icmpEcho`. An exhaustive `switch` over it needs another case.
+- A run without internet access can contain an additional probe named `captivePortal`, and can take up to one more probe timeout within its overall deadline.
+- The `platform` probe now succeeds on Windows and Linux instead of reporting `unsupported`.
+- The panel row "Samples", which read "5/5 succeeded", is now "Successful samples" and reads "5/5".
+
 ## 0.6.0
 
 ### Breaking Changes

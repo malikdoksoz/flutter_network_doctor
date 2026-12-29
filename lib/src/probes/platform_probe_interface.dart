@@ -67,8 +67,11 @@ abstract interface class PlatformNetworkProbe {
     NetworkDoctorRunCancellation cancellation,
   );
 
-  /// Collects repeated TCP connection samples for quality metrics.
+  /// Collects repeated samples for quality metrics.
+  ///
+  /// [port] is not used by [NetworkQualityMeasurementMethod.icmpEcho].
   Future<NetworkQualityProbeOutcome> networkQuality(
+    NetworkQualityMeasurementMethod method,
     String host,
     int port,
     int sampleCount,
