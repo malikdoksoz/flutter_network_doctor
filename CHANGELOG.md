@@ -1,3 +1,29 @@
+## 0.6.0
+
+### Breaking Changes
+
+- Raised the minimum iOS version from 13.0 to 15.0 and the minimum macOS version from 10.15 to 12.0, matching Flutter 3.50.
+- Raised the minimum Flutter version from 3.38.1 to 3.44.0 and the minimum Dart version from 3.10 to 3.12.
+- Migrated `NetworkDoctorBanner` and `NetworkDoctorPanel` from the deprecated `package:flutter/material.dart` to `material_ui`. In an application created with a current Flutter release the previous widgets ignored the application theme, and `NetworkDoctorPanel.showAsBottomSheet` failed with "No MaterialLocalizations found". An application that still uses the `MaterialApp` from `package:flutter/material.dart` needs the short bridge described in the README. The diagnostic and monitoring APIs are unaffected.
+
+### Fixes
+
+- Fixed a socket leak: TCP, IP-route, gateway, and quality probes only half-closed their connections, which kept a file descriptor open for as long as the peer did.
+- Fixed a memory leak that retained objects for every run sharing one `NetworkDoctorCancellationToken`.
+- Fixed a stalled TLS handshake ignoring the probe timeout, which failed the complete run with `NetworkDoctorTimeoutException` instead of reporting one failed probe.
+- Fixed expired TCP, TLS, and IP-route connections being reported as `connection` or `tlsHandshake` instead of `timeout`, and refused TLS connections being reported as `tlsHandshake` instead of `connection`.
+- Fixed `redactNetworkAddresses` leaving the host of an HTTP probe in the probe name and in socket error messages. The name of a redacted HTTP probe is now `http:<redacted>`.
+- Fixed a monitor reporting a false offline transition when the application was backgrounded during a check; the running check is now cancelled.
+- Fixed `NetworkDoctorMonitor.start` returning `null` when it was called before a preceding `stop` had completed.
+- Fixed an uncaught error when a platform connectivity stream fails while it is being torn down.
+- Fixed a refused connection being reported as an unreachable gateway on Windows.
+- Fixed the Android plugin reading the link MTU, an API 29 method, on older Android releases, where `mtu` is now `null`.
+
+### Dependencies
+
+- Updated `connectivity_plus` to 7.3.2, `network_info_plus` to 8.2.2, and `http` to 1.7.0.
+- Updated the example application to the Gradle, Android Gradle Plugin, Kotlin, and Apple deployment-target versions current Flutter releases require.
+
 ## 0.5.0
 
 - Added `NetworkDoctorBanner`, a Material connectivity banner backed by `NetworkDoctorMonitor` that stays hidden while the network is healthy, animates in and out, offers a retry action, and shows a transient recovery notice.

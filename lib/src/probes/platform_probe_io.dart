@@ -64,10 +64,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
     final stopwatch = Stopwatch()..start();
     Socket? socket;
     try {
-      socket = await cancellation.guard<Socket>(
-        Socket.connect(address, port, timeout: timeout),
-        onLateValue: (Socket value) => unawaited(value.close()),
-      );
+      socket = await _connect(address, port, timeout, cancellation);
       stopwatch.stop();
       return NetworkProbeResult(
         name: name,
@@ -87,13 +84,11 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
         status: ProbeStatus.failure,
         duration: stopwatch.elapsed,
         message: error.toString(),
-        errorCode: error is TimeoutException
-            ? NetworkProbeErrorCode.timeout
-            : NetworkProbeErrorCode.connection,
+        errorCode: _connectionErrorCode(error),
         metadata: <String, Object?>{'address': address, 'port': port},
       );
     } finally {
-      await socket?.close();
+      socket?.destroy();
     }
   }
 
@@ -122,10 +117,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
       testedPorts.add(port);
       Socket? socket;
       try {
-        socket = await cancellation.guard<Socket>(
-          Socket.connect(address, port, timeout: timeout),
-          onLateValue: (Socket value) => unawaited(value.close()),
-        );
+        socket = await _connect(address, port, timeout, cancellation);
         stopwatch.stop();
         return _reachableGatewayOutcome(
           address: address,
@@ -151,7 +143,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
       } on Object catch (error) {
         lastError = error;
       } finally {
-        await socket?.close();
+        socket?.destroy();
       }
     }
 
@@ -192,10 +184,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
       final sampleStopwatch = Stopwatch()..start();
       Socket? socket;
       try {
-        socket = await cancellation.guard<Socket>(
-          Socket.connect(host, port, timeout: sampleTimeout),
-          onLateValue: (Socket value) => unawaited(value.close()),
-        );
+        socket = await _connect(host, port, sampleTimeout, cancellation);
         sampleStopwatch.stop();
         samples.add(sampleStopwatch.elapsed);
       } on NetworkDoctorCancelledException {
@@ -206,7 +195,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
         sampleStopwatch.stop();
         samples.add(null);
       } finally {
-        await socket?.close();
+        socket?.destroy();
       }
 
       if (index + 1 < sampleCount && sampleInterval > Duration.zero) {
@@ -246,10 +235,7 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
     final stopwatch = Stopwatch()..start();
     Socket? socket;
     try {
-      socket = await cancellation.guard<Socket>(
-        Socket.connect(host, port, timeout: timeout),
-        onLateValue: (Socket value) => unawaited(value.close()),
-      );
+      socket = await _connect(host, port, timeout, cancellation);
       stopwatch.stop();
       return NetworkProbeResult(
         name: 'tcp',
@@ -269,15 +255,63 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
         status: ProbeStatus.failure,
         duration: stopwatch.elapsed,
         message: error.toString(),
-        errorCode: error is TimeoutException
-            ? NetworkProbeErrorCode.timeout
-            : NetworkProbeErrorCode.connection,
+        errorCode: _connectionErrorCode(error),
         metadata: <String, Object?>{'host': host, 'port': port},
       );
     } finally {
-      await socket?.close();
+      socket?.destroy();
     }
   }
+
+  /// Opens a TCP connection that the caller must release with
+  /// [Socket.destroy].
+  ///
+  /// `Socket.close` only shuts down the sending half. A probe never reads, so
+  /// a closed probe socket would keep its file descriptor until the peer
+  /// decides to hang up; destroying it releases the descriptor immediately.
+  static Future<Socket> _connect(
+    String host,
+    int port,
+    Duration timeout,
+    NetworkDoctorRunCancellation cancellation,
+  ) => cancellation.guard<Socket>(
+    Socket.connect(host, port, timeout: timeout),
+    onLateValue: (Socket value) => value.destroy(),
+  );
+
+  /// Opens a TLS connection, spending at most [timeout] on the TCP connection
+  /// and the handshake together.
+  ///
+  /// The `timeout` of `SecureSocket.connect` covers the TCP connection only,
+  /// so a peer that accepts the connection but never answers the handshake
+  /// would otherwise stall the probe until the overall deadline fails the
+  /// complete run.
+  static Future<RawSecureSocket> _connectTls(
+    String host,
+    int port,
+    Duration timeout,
+  ) async {
+    final stopwatch = Stopwatch()..start();
+    final socket = await RawSocket.connect(host, port, timeout: timeout);
+    return RawSecureSocket.secure(socket).timeout(
+      timeout - stopwatch.elapsed,
+      onTimeout: () {
+        unawaited(socket.close());
+        throw TimeoutException('TLS handshake timed out.', timeout);
+      },
+    );
+  }
+
+  /// Classifies a failure that happened while a connection was being opened.
+  ///
+  /// `dart:io` reports an expired connection timeout as a [SocketException]
+  /// rather than a [TimeoutException].
+  static NetworkProbeErrorCode _connectionErrorCode(Object error) =>
+      error is TimeoutException ||
+          (error is SocketException &&
+              isConnectionTimedOutErrorCode(error.osError?.errorCode))
+      ? NetworkProbeErrorCode.timeout
+      : NetworkProbeErrorCode.connection;
 
   static GatewayProbeOutcome _reachableGatewayOutcome({
     required String address,
@@ -311,11 +345,11 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
     NetworkDoctorRunCancellation cancellation,
   ) async {
     final stopwatch = Stopwatch()..start();
-    SecureSocket? socket;
+    RawSecureSocket? socket;
     try {
-      socket = await cancellation.guard<SecureSocket>(
-        SecureSocket.connect(host, port, timeout: timeout),
-        onLateValue: (SecureSocket value) => unawaited(value.close()),
+      socket = await cancellation.guard<RawSecureSocket>(
+        _connectTls(host, port, timeout),
+        onLateValue: (RawSecureSocket value) => unawaited(value.close()),
       );
       stopwatch.stop();
       return NetworkProbeResult(
@@ -340,13 +374,13 @@ final class PlatformNetworkProbeImpl implements PlatformNetworkProbe {
         status: ProbeStatus.failure,
         duration: stopwatch.elapsed,
         message: error.toString(),
-        errorCode: error is TimeoutException
-            ? NetworkProbeErrorCode.timeout
-            : NetworkProbeErrorCode.tlsHandshake,
+        errorCode: error is TlsException
+            ? NetworkProbeErrorCode.tlsHandshake
+            : _connectionErrorCode(error),
         metadata: <String, Object?>{'host': host, 'port': port},
       );
     } finally {
-      await socket?.close();
+      unawaited(socket?.close());
     }
   }
 }

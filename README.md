@@ -56,14 +56,16 @@ The screenshots come from a real iOS Simulator diagnostic run. Network addresses
 
 ## Requirements
 
-- Flutter 3.38.1 or later
-- Dart 3.10.0 or later, below Dart 4.0.0
+- Flutter 3.44.0 or later
+- Dart 3.12.0 or later, below Dart 4.0.0
 - Android API 21 or later
-- iOS 13.0 or later
-- macOS 10.15 or later
+- iOS 15.0 or later
+- macOS 12.0 or later
 - Java 17, Kotlin 2.2.0, Android Gradle Plugin 8.12.1 or later, and Gradle 8.13 or later for Android consumers
 
-The effective platform minimums come from the package's current `network_info_plus` dependency.
+The iOS and macOS minimums match those of Flutter 3.50. The remaining platform minimums come from the package's current `network_info_plus` dependency.
+
+Applications on an older Flutter release or Apple deployment target can stay on `flutter_network_doctor: ^0.5.0`.
 
 ## Quick start
 
@@ -245,7 +247,7 @@ Things worth knowing:
 - **Nothing is emitted while the network is unchanged.** A status is compared on health, internet reachability, captive-portal suspicion, and its set of transports.
 - **The streams never emit errors.** A cycle that fails or is cancelled is retried by the next trigger.
 - **Checks never overlap.** A trigger that arrives while a check is running is coalesced into a single follow-up rather than queued or dropped.
-- **Monitoring pauses in the background.** Timers stop and connectivity notifications are ignored until the application is resumed, at which point a check runs immediately. Background monitoring is not supported.
+- **Monitoring pauses in the background.** Timers stop, a check that is still running is cancelled, and connectivity notifications are ignored until the application is resumed, at which point a check runs immediately. Background monitoring is not supported.
 - **`NetworkDoctorMonitor` must be disposed.** `dispose()` releases timers, subscriptions, and streams. A monitor created by `doctor.monitor()` borrows the doctor and never disposes it.
 
 Continuous monitoring costs battery and mobile data. `periodicCheckInterval` accepts `null` to rely purely on connectivity changes and manual `refresh()` calls.
@@ -253,6 +255,26 @@ Continuous monitoring costs battery and mobile data. `periodicCheckInterval` acc
 ## Ready-made widgets
 
 Two Material widgets cover the cases most applications build by hand. Both are optional: importing the package does not force them into an application that only wants the diagnostic API.
+
+The widgets are built with [`material_ui`](https://pub.dev/packages/material_ui), which replaces the deprecated `package:flutter/material.dart`. They read the theme and localizations of a `material_ui` `MaterialApp`. An application that still uses the `MaterialApp` from `package:flutter/material.dart` has to provide both, otherwise the widgets fall back to the default light theme and `NetworkDoctorPanel.showAsBottomSheet` fails with "No MaterialLocalizations found":
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' as material_ui;
+
+MaterialApp(
+  localizationsDelegates: const <LocalizationsDelegate<Object?>>[
+    material_ui.DefaultMaterialLocalizations.delegate,
+  ],
+  builder: (BuildContext context, Widget? child) => material_ui.Theme(
+    data: material_ui.ThemeData(brightness: Theme.of(context).brightness),
+    child: child!,
+  ),
+  home: const HomeScreen(),
+)
+```
+
+The diagnostic and monitoring APIs do not depend on either library.
 
 ### Connectivity banner
 
@@ -395,7 +417,7 @@ final safeReport = report.toPrettyJson(
 );
 ```
 
-`redactWifiIdentifiers` masks SSID and BSSID. `redactNetworkAddresses` additionally masks local IP, subnet, broadcast, gateway, DNS server, route, interface, proxy, private-DNS, and probe address fields.
+`redactWifiIdentifiers` masks SSID and BSSID. `redactNetworkAddresses` additionally masks local IP, subnet, broadcast, gateway, DNS server, route, interface, proxy, private-DNS, and probe address fields, including the host in the name and message of an HTTP probe.
 
 Every JSON report includes `schemaVersion` and `totalDurationMs` so support systems can evolve parsers safely and track complete diagnostic latency.
 

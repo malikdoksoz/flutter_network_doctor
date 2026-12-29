@@ -1,13 +1,13 @@
 name: flutter_network_doctor
 description: Production-grade Flutter network diagnostics with internet, DNS, TCP/TLS, IP routes, gateway reachability, and TCP quality sampling.
-version: 0.5.0
+version: 0.6.0
 homepage: https://github.com/malikdoksoz/flutter_network_doctor
 repository: https://github.com/malikdoksoz/flutter_network_doctor
 issue_tracker: https://github.com/malikdoksoz/flutter_network_doctor/issues
 
 environment:
-  sdk: '>=3.10.0 <4.0.0'
-  flutter: '>=3.38.1'
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: '>=3.44.0'
 
 topics:
   - network
@@ -25,14 +25,15 @@ screenshots:
     path: screenshots/network-doctor-support-json.png
 
 dependencies:
-  connectivity_plus: ^7.3.1
+  connectivity_plus: ^7.3.2
   connectivity_plus_platform_interface: ^2.1.0
   flutter:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  http: ^1.6.0
-  network_info_plus: ^8.2.1
+  http: ^1.7.0
+  material_ui: ^1.1.0
+  network_info_plus: ^8.2.2
   network_info_plus_platform_interface: ^3.1.0
 
 dev_dependencies:

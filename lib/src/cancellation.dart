@@ -8,6 +8,8 @@ final class NetworkDoctorCancellationToken {
   NetworkDoctorCancellationToken();
 
   final Completer<void> _cancelled = Completer<void>();
+  final StreamController<void> _cancelEvents =
+      StreamController<void>.broadcast();
 
   /// Whether cancellation has already been requested.
   bool get isCancelled => _cancelled.isCompleted;
@@ -16,7 +18,11 @@ final class NetworkDoctorCancellationToken {
   Future<void> get whenCancelled => _cancelled.future;
 
   /// Emits once when cancellation is requested.
-  Stream<void> get onCancel => whenCancelled.asStream();
+  ///
+  /// Unlike a callback on [whenCancelled], a cancelled subscription leaves
+  /// nothing behind, so one token can safely be shared by any number of runs.
+  Stream<void> get onCancel =>
+      isCancelled ? whenCancelled.asStream() : _cancelEvents.stream;
 
   /// Requests cancellation. Calling this more than once has no effect.
   void cancel() {
@@ -24,6 +30,8 @@ final class NetworkDoctorCancellationToken {
       return;
     }
     _cancelled.complete();
+    _cancelEvents.add(null);
+    unawaited(_cancelEvents.close());
   }
 }
 

@@ -56,8 +56,30 @@ void main() {
 
     final probe =
         (json['probes']! as List<Object?>).first! as Map<String, Object?>;
+    expect(probe['name'], 'http:<redacted>');
     expect(probe['metadata'], <String, Object?>{'uri': '<redacted>'});
     expect(probe['message'], 'Could not reach <redacted>.');
+  });
+
+  test('redacts a host that a socket error names without its URI', () {
+    final json = buildStatus(
+      probes: const <NetworkProbeResult>[
+        NetworkProbeResult(
+          name: 'http:intranet.example',
+          status: ProbeStatus.failure,
+          message:
+              "Failed host lookup: 'intranet.example', "
+              'uri=https://intranet.example/health',
+          metadata: <String, Object?>{'uri': 'https://intranet.example/health'},
+        ),
+      ],
+    );
+
+    expect(
+      json.toJson(redactNetworkAddresses: true).toString(),
+      isNot(contains('intranet.example')),
+    );
+    expect(json.toJson().toString(), contains('http:intranet.example'));
   });
 
   test('sameStateAs ignores timestamp, duration, and probes', () {

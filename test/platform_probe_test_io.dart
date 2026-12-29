@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_network_doctor/flutter_network_doctor.dart';
@@ -58,4 +59,192 @@ void registerPlatformProbeTests() {
     expect(outcome.result?.packetLossPercent, 0);
     expect(outcome.result?.samplesMs, hasLength(4));
   });
+
+  test('an expired connection timeout is reported as a timeout', () async {
+    final cancellation = _cancellation();
+
+    await IOOverrides.runZoned(
+      () async {
+        final probe = PlatformNetworkProbeImpl();
+        const timeout = Duration(milliseconds: 50);
+        final results = <NetworkProbeResult>[
+          await probe.tcp('host.example', 443, timeout, cancellation),
+          await probe.ipRoute('ipv4', '192.0.2.1', 443, timeout, cancellation),
+        ];
+
+        for (final result in results) {
+          expect(result.status, ProbeStatus.failure);
+          expect(result.errorCode, NetworkProbeErrorCode.timeout);
+        }
+      },
+      // The exception `dart:io` throws when `Socket.connect` times out.
+      socketConnect:
+          (
+            dynamic host,
+            int port, {
+            dynamic sourceAddress,
+            int sourcePort = 0,
+            Duration? timeout,
+          }) => throw const SocketException(
+            'Connection timed out',
+            osError: OSError('Connection timed out', 110),
+          ),
+    );
+  });
+
+  test('a refused TLS connection is not a handshake failure', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = server.port;
+    await server.close();
+
+    final result = await PlatformNetworkProbeImpl().tls(
+      InternetAddress.loopbackIPv4.address,
+      port,
+      const Duration(seconds: 3),
+      _cancellation(),
+    );
+
+    expect(result.status, ProbeStatus.failure);
+    expect(result.errorCode, NetworkProbeErrorCode.connection);
+  });
+
+  test('a peer that does not speak TLS is a handshake failure', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((Socket socket) {
+      socket
+        ..write('not a TLS record')
+        ..listen((_) {}, onError: (_) {});
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close();
+    });
+
+    final result = await PlatformNetworkProbeImpl().tls(
+      InternetAddress.loopbackIPv4.address,
+      server.port,
+      const Duration(seconds: 3),
+      _cancellation(),
+    );
+
+    expect(result.status, ProbeStatus.failure);
+    expect(result.errorCode, NetworkProbeErrorCode.tlsHandshake);
+  });
+
+  test('a stalled TLS handshake is bounded and releases its socket', () async {
+    final released = Completer<void>();
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    // Accepts the connection and never answers the handshake.
+    final subscription = server.listen((Socket socket) {
+      socket.listen(
+        (_) {},
+        onError: (_) => released.isCompleted ? null : released.complete(),
+        onDone: () => released.isCompleted ? null : released.complete(),
+      );
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close();
+    });
+
+    final result = await PlatformNetworkProbeImpl().tls(
+      InternetAddress.loopbackIPv4.address,
+      server.port,
+      const Duration(milliseconds: 200),
+      _cancellation(),
+    );
+
+    expect(result.status, ProbeStatus.failure);
+    expect(result.errorCode, NetworkProbeErrorCode.timeout);
+    await released.future.timeout(const Duration(seconds: 2));
+  });
+
+  test('probes release their sockets even when the peer holds on', () async {
+    final accepted = <Socket>[];
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((Socket socket) {
+      accepted.add(socket);
+      socket.listen((_) {}, onError: (_) {});
+    });
+    addTearDown(() async {
+      for (final socket in accepted) {
+        socket.destroy();
+      }
+      await subscription.cancel();
+      await server.close();
+    });
+    final opened = <_RecordingSocket>[];
+    final cancellation = _cancellation();
+
+    await IOOverrides.runZoned(
+      () async {
+        final probe = PlatformNetworkProbeImpl();
+        final address = InternetAddress.loopbackIPv4.address;
+        final port = server.port;
+        const timeout = Duration(seconds: 1);
+        await probe.tcp(address, port, timeout, cancellation);
+        await probe.ipRoute('ipv4', address, port, timeout, cancellation);
+        await probe.gateway(address, <int>[port], timeout, cancellation);
+        await probe.networkQuality(
+          address,
+          port,
+          2,
+          timeout,
+          Duration.zero,
+          cancellation,
+        );
+      },
+      socketConnect:
+          (
+            dynamic host,
+            int port, {
+            dynamic sourceAddress,
+            int sourcePort = 0,
+            Duration? timeout,
+          }) async {
+            final socket = _RecordingSocket(
+              await Zone.root.run(
+                () => Socket.connect(host, port, timeout: timeout),
+              ),
+            );
+            opened.add(socket);
+            return socket;
+          },
+    );
+
+    expect(opened, hasLength(5));
+    expect(
+      opened.where((_RecordingSocket socket) => !socket.destroyed),
+      isEmpty,
+      reason: 'closing only half-closes; the descriptor stays until destroyed',
+    );
+  });
+}
+
+NetworkDoctorRunCancellation _cancellation() {
+  final cancellation = NetworkDoctorRunCancellation(
+    overallTimeout: const Duration(seconds: 5),
+  );
+  addTearDown(cancellation.finish);
+  return cancellation;
+}
+
+/// Records whether a probe fully released the socket it opened.
+final class _RecordingSocket implements Socket {
+  _RecordingSocket(this._inner);
+
+  final Socket _inner;
+  bool destroyed = false;
+
+  @override
+  void destroy() {
+    destroyed = true;
+    _inner.destroy();
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

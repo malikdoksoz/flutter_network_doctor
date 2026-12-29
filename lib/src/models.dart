@@ -266,7 +266,9 @@ final class NetworkProbeResult {
   /// Converts this result to JSON-compatible data.
   Map<String, Object?> toJson({bool redactNetworkAddresses = false}) =>
       <String, Object?>{
-        'name': name,
+        'name': redactNetworkAddresses && name.startsWith(_httpProbePrefix)
+            ? '$_httpProbePrefix<redacted>'
+            : name,
         'status': status.name,
         'durationMs': duration?.inMilliseconds,
         'message': redactNetworkAddresses
@@ -278,6 +280,9 @@ final class NetworkProbeResult {
             : metadata,
       };
 }
+
+/// Prefix of HTTP probe names, which is followed by the probed host.
+const _httpProbePrefix = 'http:';
 
 const _sensitiveProbeMetadataKeys = <String>{
   'address',
@@ -310,6 +315,11 @@ String? _redactProbeMessage(String? message, Map<String, Object?> metadata) {
     if (_sensitiveProbeMetadataKeys.contains(entry.key)) {
       _collectStrings(entry.value, sensitiveValues);
     }
+  }
+  // Socket errors name the host on its own rather than the complete URI.
+  final uri = metadata['uri'];
+  if (uri is String) {
+    sensitiveValues.add(Uri.tryParse(uri)?.host ?? '');
   }
   sensitiveValues.sort((String a, String b) => b.length.compareTo(a.length));
   return sensitiveValues.fold<String>(
