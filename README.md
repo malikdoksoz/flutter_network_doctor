@@ -441,7 +441,7 @@ The public API is usable on Android, iOS, macOS, Windows, Linux, and Web. Capabi
 
 `**` Browsers report only online and offline, so the web transport set is either `wifi` or `none`.
 
-`***` Needs a `net.ipv4.ping_group_range` that includes the user, which is the default on most distributions. The probe reports `unsupported` otherwise.
+`***` Depends on the `net.ipv4.ping_group_range` setting, which some systems leave closed for ordinary applications. The probe then reports `unsupported`.
 
 Web returns `ProbeStatus.unsupported` for raw DNS, TCP, TLS, IP-route, and native platform checks. Linux and Windows describe the interface that holds the default route. The Linux proxy comes from environment variables such as `https_proxy`, not from desktop settings, and the Windows routes are limited to the default routes. Unsupported capabilities never cause a crash or degrade balanced health.
 

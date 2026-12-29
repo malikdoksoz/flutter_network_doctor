@@ -6,6 +6,20 @@ import 'package:flutter_network_doctor/src/probes/platform_probe_io.dart';
 import 'package:flutter_network_doctor/src/run_cancellation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Whether the system lets ordinary applications open ICMP sockets.
+///
+/// Linux allows them for a range of groups, and an empty range such as `1 0`
+/// disables them.
+bool _allowsIcmpSockets() {
+  if (!Platform.isLinux) {
+    return true;
+  }
+  final range = File(
+    '/proc/sys/net/ipv4/ping_group_range',
+  ).readAsStringSync().trim().split(RegExp(r'\s+')).map(int.parse);
+  return range.first <= range.last;
+}
+
 void registerPlatformProbeTests() {
   test('gateway probe accepts a successful local TCP connection', () async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -72,6 +86,11 @@ void registerPlatformProbeTests() {
       _cancellation(),
     );
 
+    if (!_allowsIcmpSockets()) {
+      expect(outcome.probe.status, ProbeStatus.unsupported);
+      expect(outcome.result, isNull);
+      return;
+    }
     expect(outcome.result?.method, NetworkQualityMeasurementMethod.icmpEcho);
     expect(outcome.result?.targetPort, 0);
     expect(outcome.result?.samplesMs, hasLength(3));

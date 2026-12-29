@@ -3,7 +3,7 @@
 ### New Features
 
 - Added `FlutterNetworkDoctor.measureSpeed`, a download and upload speed test with configurable endpoints, data limits, time limits, and cancellation.
-- Added ICMP ping as a quality measurement method through `networkQualityMethod: NetworkQualityMeasurementMethod.icmpEcho`, which measures real packet loss on Android, iOS, macOS, Windows, and Linux.
+- Added ICMP ping as a quality measurement method through `networkQualityMethod: NetworkQualityMeasurementMethod.icmpEcho`, which measures real packet loss on Android, iOS, macOS, Windows, and Linux systems that allow ICMP sockets.
 - Added DNS servers, default routes, interface name, MTU, and proxy to `report.platform` on Windows and Linux.
 - Added a captive portal probe that recognizes portals answering with a normal page. It runs only when internet access could not be verified, and can be changed or disabled with `captivePortalEndpoint` and `includeCaptivePortalProbe`.
 - Added `fromJson` to `NetworkDoctorReport`, `NetworkStatus`, and every type they contain.
